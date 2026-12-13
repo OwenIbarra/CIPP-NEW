@@ -154,6 +154,7 @@ export const CippBaselineStandardItem = ({
       remediateEnabled: false,
       alertEnabled: true,
       alertOnRemediate: false,
+      alertTitle: '',
     }
     Object.entries(postureDefaults).forEach(([field, fallback]) => {
       if (formControl.getValues(`${fieldBase}.${field}`) === undefined) {
@@ -169,6 +170,9 @@ export const CippBaselineStandardItem = ({
   const remediateEnabled = watched?.remediateEnabled ?? false
   const alertEnabled = watched?.alertEnabled ?? true
   const alertOnRemediate = watched?.alertOnRemediate ?? false
+  const alertTitle = String(
+    watched?.alertTitle ?? savedConfig?.alertTitle ?? ''
+  ).trim()
   const renderedExpected = renderExpectedValue(
     standard.expected,
     watched?.variables
@@ -264,6 +268,18 @@ export const CippBaselineStandardItem = ({
                 label={alertEnabled ? 'Alert on deviation' : 'Alerts muted'}
               />
             </Tooltip>
+            {alertTitle && (alertEnabled || alertOnRemediate) && (
+              <Tooltip
+                title={`Alerts for this standard are titled "${alertTitle}"`}
+              >
+                <Chip
+                  variant="outlined"
+                  size="small"
+                  color="info"
+                  label="Custom alert title"
+                />
+              </Tooltip>
+            )}
             {alertOnRemediate && (
               <Tooltip title="An alert fires whenever auto-remediation corrects this standard">
                 <Chip
@@ -495,6 +511,19 @@ export const CippBaselineStandardItem = ({
                 formControl={formControl}
               />
             </Grid>
+            {(alertEnabled || alertOnRemediate) && (
+              <Grid size={{ xs: 12 }}>
+                <CippFormComponent
+                  type="textField"
+                  name={`${fieldBase}.alertTitle`}
+                  label="Custom alert title (optional)"
+                  defaultValue={savedConfig?.alertTitle ?? ''}
+                  placeholder={`Baseline change detected: ${standard.label ?? standard.name}`}
+                  helperText="Used as the email subject, PSA ticket title and webhook title for this standard. The tenant name is added in front. Leave empty to use the standard name."
+                  formControl={formControl}
+                />
+              </Grid>
+            )}
           </Grid>
 
           {standard.prepare || standard.package ? (

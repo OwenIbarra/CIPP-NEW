@@ -45,6 +45,12 @@ import { PermissionButton } from '../../../utils/permissions'
 import { ApiGetCall, ApiPostCall } from '../../../api/ApiCall'
 import { getCippError } from '../../../utils/get-cipp-error'
 import { parseCippDate } from '../../../utils/parse-cipp-date'
+import {
+  BASELINE_ALERT_CHANNELS,
+  describeBaselineAlertRouting,
+  fromAlertChannelOptions,
+  toAlertChannelOptions,
+} from '../../../utils/baseline-alert-routing'
 import { CippApiResults } from '../../../components/CippComponents/CippApiResults'
 
 const conditionTypeOptions = [
@@ -144,6 +150,9 @@ const toStandardConfig = (instanceKey, formValues, standardConfigs) => {
     remediateEnabled: config.remediateEnabled ?? false,
     alertEnabled: config.alertEnabled ?? true,
     alertOnRemediate: config.alertOnRemediate ?? false,
+    alertTitle: String(
+      config.alertTitle ?? standardConfigs?.[instanceKey]?.alertTitle ?? ''
+    ).trim(),
   }
 }
 
@@ -1163,6 +1172,7 @@ const Page = () => {
       description: '',
       alertEmails: '',
       alertWebhookUrl: '',
+      alertChannels: [],
       disableAlerts: false,
       disableScheduledRuns: false,
     },
@@ -1186,6 +1196,7 @@ const Page = () => {
       description: template.description,
       alertEmails: template.alertEmails ?? '',
       alertWebhookUrl: template.alertWebhookUrl ?? '',
+      alertChannels: toAlertChannelOptions(template.alertChannels),
       disableAlerts: template.disableAlerts === true,
       disableScheduledRuns: template.disableScheduledRuns === true,
       // The tenant selector's own option objects round-trip verbatim through the API
@@ -1533,6 +1544,7 @@ const Page = () => {
         ),
         alertEmails: values.alertEmails,
         alertWebhookUrl: values.alertWebhookUrl,
+        alertChannels: fromAlertChannelOptions(values.alertChannels),
         disableAlerts: values.disableAlerts === true,
         disableScheduledRuns: values.disableScheduledRuns === true,
         stages: stages.map(
@@ -1809,13 +1821,33 @@ const Page = () => {
                     label="Custom webhook URL"
                     formControl={formControl}
                   />
+                  <CippFormComponent
+                    type="autoComplete"
+                    name="alertChannels"
+                    label="Send alerts to"
+                    placeholder={
+                      watchForm.alertChannels?.length ? '' : 'Default routing'
+                    }
+                    formControl={formControl}
+                    options={BASELINE_ALERT_CHANNELS}
+                    multiple={true}
+                    creatable={false}
+                    disabled={watchForm.disableAlerts === true}
+                  />
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>
-                    Alerts follow each standard's alert settings. Leave these
-                    empty to deliver through the global CIPP notification
-                    settings (email, webhook, and PSA).
+                    Alerts follow each standard's alert settings. Leave the
+                    channels empty for the default routing, or pick channels to
+                    send only to those - for example Email and Webhook to keep
+                    this baseline out of your PSA. A chosen channel uses the
+                    custom address or webhook above when set. PSA tickets also
+                    need the PSA integration turned on in notification
+                    settings.
                   </Typography>
+                  <Alert severity="info" variant="outlined">
+                    {describeBaselineAlertRouting(watchForm)}
+                  </Alert>
                   <CippFormComponent
                     type="switch"
                     name="disableAlerts"
