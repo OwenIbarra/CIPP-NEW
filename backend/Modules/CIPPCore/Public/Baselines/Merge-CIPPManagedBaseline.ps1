@@ -281,6 +281,7 @@ function Merge-CIPPManagedBaseline {
             excludedTenants      = @($Local.exclusions | Where-Object { $_ })
             alertEmails          = "$($Local.alertEmails)"
             alertWebhookUrl      = "$($Local.alertWebhookUrl)"
+            alertChannels        = @($Local.alertChannels)
             disableAlerts        = [bool]$Local.disableAlerts
             disableScheduledRuns = [bool]$Local.disableScheduledRuns
             stages               = @($PayloadStages)

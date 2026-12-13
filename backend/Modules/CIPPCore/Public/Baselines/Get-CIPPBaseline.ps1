@@ -379,6 +379,7 @@ function Get-CIPPBaseline {
                 excludedTenants    = $ExpandedExcludedTenants
                 alertEmails        = $RolloutRow.alertEmails
                 alertWebhookUrl    = $RolloutRow.alertWebhookUrl
+                alertChannels      = @(@("$($RolloutRow.alertChannels)" -split ',').Where({ $_ }))
                 disableAlerts      = [bool]$RolloutRow.disableAlerts
                 disableScheduledRuns = [bool]$RolloutRow.disableScheduledRuns
                 source             = $(if ($IsRepoSource) { $RolloutRow.Source } else { $null })

@@ -144,6 +144,7 @@ function Export-CIPPBaselineTemplate {
         excludedTenants     = @()
         alertEmails         = ''
         alertWebhookUrl     = ''
+        alertChannels       = @()
         disableAlerts       = $false
         stages              = @($ExportStages)
         referencedTemplates = @($Manifest)

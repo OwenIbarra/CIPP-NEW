@@ -172,6 +172,7 @@ function Get-CIPPBaselineWorkItems {
                             StageName            = $StageNames[$IdentityKey]
                             AlertEmails          = $Baseline.alertEmails
                             AlertWebhookUrl      = $Baseline.alertWebhookUrl
+                            AlertChannels        = @($Baseline.alertChannels)
        
                             DisableScheduledRuns = [bool]$Baseline.disableScheduledRuns
                             Tiers                = @([PSCustomObject]@{
@@ -281,6 +282,7 @@ function Get-CIPPBaselineWorkItems {
                     StageName        = $Winning.Item.StageName ?? ''
                     AlertEmails      = $Winning.Item.AlertEmails ?? ''
                     AlertWebhookUrl  = $Winning.Item.AlertWebhookUrl ?? ''
+                    AlertChannels    = @($Winning.Item.AlertChannels)
                     Tiers            = @($Tiers)
                 }
             })

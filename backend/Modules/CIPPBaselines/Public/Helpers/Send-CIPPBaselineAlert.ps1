@@ -73,6 +73,7 @@ function Send-CIPPBaselineAlert {
             ConflictWith    = "$(@($Item.ConflictWith) -join ', ')"
             AlertEmails     = "$($Item.AlertEmails)"
             AlertWebhookUrl = "$($Item.AlertWebhookUrl)"
+            AlertChannels   = "$(@($Item.AlertChannels) -join ',')"
             RunId           = "$RunId"
         }
     } catch {

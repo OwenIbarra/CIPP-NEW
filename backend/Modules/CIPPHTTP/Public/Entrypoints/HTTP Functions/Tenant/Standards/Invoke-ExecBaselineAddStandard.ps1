@@ -93,6 +93,7 @@ function Invoke-ExecBaselineAddStandard {
             excludedTenants      = @($Baseline.exclusions)
             alertEmails          = $Baseline.alertEmails
             alertWebhookUrl      = $Baseline.alertWebhookUrl
+            alertChannels        = @($Baseline.alertChannels)
             disableAlerts        = [bool]$Baseline.disableAlerts
             disableScheduledRuns = [bool]$Baseline.disableScheduledRuns
             stages               = @($Stages)

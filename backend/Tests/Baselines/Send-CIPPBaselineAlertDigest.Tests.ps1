@@ -22,7 +22,11 @@ Describe 'Send-CIPPBaselineAlertDigest' {
             [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'ManualTask~a-Drift'; Event = 'Drift'; Standard = 'ManualTask#a'; Differences = '[]'; Timestamp = [datetime]::UtcNow }
             [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'ManualTask~b-Drift'; Event = 'Drift'; Standard = 'ManualTask#b'; Differences = '[]'; Timestamp = [datetime]::UtcNow }
         )
-        Mock Get-CIPPAzDataTableEntity { if ($Context -eq 'BaselineAlertQueue') { $Queued } }
+        $Notifications = [pscustomobject]@{ sendtoIntegration = $false }
+        Mock Get-CIPPAzDataTableEntity {
+            if ($Context -eq 'BaselineAlertQueue') { $Queued }
+            if ($Context -eq 'SchedulerConfig') { $Notifications }
+        }
         Mock Remove-AzDataTableEntity { }
         Mock New-CIPPAlertTemplate { @{ title = 'title'; htmlcontent = 'html' } }
         Mock Send-CIPPAlert { }
@@ -57,4 +61,82 @@ Describe 'Send-CIPPBaselineAlertDigest' {
 
         Should -Invoke Remove-AzDataTableEntity -Times 0 -Exactly -ParameterFilter { $Force }
     }
+}
+
+Describe 'Send-CIPPBaselineAlertDigest routing (issue #1488)' {
+    BeforeEach {
+        $Notifications = [pscustomobject]@{ sendtoIntegration = $true }
+        $NewRow = {
+            param($Standard, [hashtable]$Extra)
+            $Row = [ordered]@{ PartitionKey = 'northwind.example'; RowKey = "$Standard-Drift"; Event = 'Drift'; Standard = $Standard; Label = $Standard; Differences = '[]'; Timestamp = [datetime]::UtcNow }
+            foreach ($Key in $Extra.Keys) { $Row[$Key] = $Extra[$Key] }
+            [pscustomobject]$Row
+        }
+        Mock Get-CIPPAzDataTableEntity {
+            if ($Context -eq 'BaselineAlertQueue') { $Queued }
+            if ($Context -eq 'SchedulerConfig') { $Notifications }
+        }
+        Mock Remove-AzDataTableEntity { }
+        Mock New-CIPPAlertTemplate { @{ title = 'title'; htmlcontent = 'html' } }
+        Mock Send-CIPPAlert { }
+        Mock Write-LogMessage { }
+    }
+
+    It 'sends email, webhook and a PSA ticket when the baseline has no channels or destinations' {
+        $Queued = @(& $NewRow 'A' @{})
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'email' -and -not $altEmail }
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'webhook' -and -not $altWebhook }
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'psa' }
+    }
+
+    It 'keeps the original override routing when no channels are chosen: own email only, no PSA' {
+        $Queued = @(& $NewRow 'A' @{ AlertEmails = 'alerts@northwind.example' })
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'email' -and $altEmail -eq 'alerts@northwind.example' }
+        Should -Invoke Send-CIPPAlert -Times 0 -Exactly -ParameterFilter { $Type -in @('webhook', 'psa') }
+    }
+
+    It 'skips the PSA when the channels leave it out' {
+        $Queued = @(& $NewRow 'A' @{ AlertChannels = 'email,webhook' })
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'email' }
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'webhook' }
+        Should -Invoke Send-CIPPAlert -Times 0 -Exactly -ParameterFilter { $Type -eq 'psa' }
+    }
+
+    It 'sends only a PSA ticket when that is the only channel' {
+        $Queued = @(& $NewRow 'A' @{ AlertChannels = 'psa' })
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'psa' }
+        Should -Invoke Send-CIPPAlert -Times 0 -Exactly -ParameterFilter { $Type -in @('email', 'webhook') }
+    }
+
+    It 'still needs the PSA integration switched on in notification settings' {
+        $Notifications = [pscustomobject]@{ sendtoIntegration = $false }
+        $Queued = @(& $NewRow 'A' @{ AlertChannels = 'psa' })
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke Send-CIPPAlert -Times 0 -Exactly
+    }
+
+    It 'sends a chosen channel to the baseline destination when one is set, alongside the PSA' {
+        $Queued = @(& $NewRow 'A' @{ AlertChannels = 'email,psa'; AlertEmails = 'alerts@northwind.example'; AlertWebhookUrl = 'https://hooks.example/a' })
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'email' -and $altEmail -eq 'alerts@northwind.example' }
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'psa' }
+        Should -Invoke Send-CIPPAlert -Times 0 -Exactly -ParameterFilter { $Type -eq 'webhook' }
+    }
+
 }

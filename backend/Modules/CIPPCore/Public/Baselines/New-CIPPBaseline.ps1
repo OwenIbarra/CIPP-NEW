@@ -82,6 +82,9 @@ function New-CIPPBaseline {
         excludedTenants = [string](ConvertTo-Json -Compress -Depth 10 -InputObject $ExcludedValues)
         alertEmails     = "$($Baseline.alertEmails)"
         alertWebhookUrl = "$($Baseline.alertWebhookUrl)"
+        # Channels this baseline's alerts go to (psa, email, webhook). Blank keeps the
+        # original routing, so rows saved before the column existed alert exactly as before.
+        alertChannels   = (@(@($Baseline.alertChannels) -split ',').ForEach({ $_.Trim().ToLowerInvariant() }).Where({ $_ -in @('psa', 'email', 'webhook') }) | Select-Object -Unique) -join ','
         # 'Disable Alerts': deviations are still detected and shown, but no email, webhook
         # or PSA notification fires for this baseline. Negative flag on purpose: rows saved
         # before the column existed keep alerting, exactly right.

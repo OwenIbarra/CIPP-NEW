@@ -106,6 +106,7 @@ function Import-CIPPBaselineTemplate {
         excludedTenants      = $ExistingExcluded
         alertEmails          = "$($Existing.alertEmails)"
         alertWebhookUrl      = "$($Existing.alertWebhookUrl)"
+        alertChannels        = @($Existing.alertChannels)
         disableAlerts        = [bool]$Existing.disableAlerts
         disableScheduledRuns = [bool]$Existing.disableScheduledRuns
         stages               = @($Baseline.stages)

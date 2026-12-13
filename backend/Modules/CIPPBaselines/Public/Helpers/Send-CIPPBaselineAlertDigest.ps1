@@ -43,13 +43,26 @@ function Send-CIPPBaselineAlertDigest {
                 Group-Object -Property { '{0}|{1}' -f $_.Standard, $_.Event } |
                 ForEach-Object { $_.Group[0] })
 
-            # A baseline with its own destinations ships separately from the default
-            # channels, so one digest per destination set.
-            foreach ($DestinationGroup in ($Rows | Group-Object -Property { '{0}|{1}' -f $_.AlertEmails, $_.AlertWebhookUrl })) {
+            # A baseline with its own destinations or channels ships separately from the
+            # default channels, so one digest per destination set.
+            foreach ($DestinationGroup in ($Rows | Group-Object -Property { '{0}|{1}|{2}' -f $_.AlertEmails, $_.AlertWebhookUrl, $_.AlertChannels })) {
                 $GroupRows = @($DestinationGroup.Group)
                 $AlertEmails = "$($GroupRows[0].AlertEmails)"
                 $AlertWebhookUrl = "$($GroupRows[0].AlertWebhookUrl)"
-                $HasOverride = -not ([string]::IsNullOrWhiteSpace($AlertEmails) -and [string]::IsNullOrWhiteSpace($AlertWebhookUrl))
+                $Channels = @("$($GroupRows[0].AlertChannels)" -split ',').Where({ $_ })
+
+                # No channels chosen keeps the original routing: a baseline's own email or
+                # webhook replaces the default channels and skips the PSA.
+                if ($Channels.Count -eq 0) {
+                    $HasOverride = -not ([string]::IsNullOrWhiteSpace($AlertEmails) -and [string]::IsNullOrWhiteSpace($AlertWebhookUrl))
+                    $SendEmail = -not $HasOverride -or -not [string]::IsNullOrWhiteSpace($AlertEmails)
+                    $SendWebhook = -not $HasOverride -or -not [string]::IsNullOrWhiteSpace($AlertWebhookUrl)
+                    $SendPsa = -not $HasOverride
+                } else {
+                    $SendEmail = $Channels -contains 'email'
+                    $SendWebhook = $Channels -contains 'webhook'
+                    $SendPsa = $Channels -contains 'psa'
+                }
 
                 $Alerts = @($GroupRows | ForEach-Object {
                         [PSCustomObject]@{
@@ -69,36 +82,28 @@ function Send-CIPPBaselineAlertDigest {
                 $EmailTemplate = New-CIPPAlertTemplate -Format 'html' -InputObject 'baseline' -Data $Alerts -CIPPURL $CIPPURL -Tenant $TenantFilter
                 $Title = $EmailTemplate.title
 
-                $WebhookData = [PSCustomObject]@{
-                    Title           = $Title
-                    Tenant          = $TenantFilter
-                    DriftCount      = @($Alerts.Where({ $_.Event -eq 'Drift' })).Count
-                    RemediatedCount = @($Alerts.Where({ $_.Event -eq 'Remediated' })).Count
-                    ConflictCount   = @($Alerts.Where({ $_.Event -eq 'Conflict' })).Count
-                    Standards       = @($Alerts | Select-Object Event, Standard, Label, Category, Baseline, Stage, Differences, ConflictWith, RunId)
-                } | ConvertTo-Json -Depth 10 -Compress
-
-                if ($HasOverride) {
-                    if (![string]::IsNullOrWhiteSpace($AlertEmails)) {
-                        $null = Send-CIPPAlert -Type 'email' -Title $Title -HTMLContent $EmailTemplate.htmlcontent -TenantFilter $TenantFilter -altEmail $AlertEmails -APIName 'Baselines'
-                    }
-                    if (![string]::IsNullOrWhiteSpace($AlertWebhookUrl)) {
-                        $null = Send-CIPPAlert -Type 'webhook' -Title $Title -JSONContent $WebhookData -TenantFilter $TenantFilter -altWebhook $AlertWebhookUrl `
-                            -APIName 'Baselines' -SchemaSource 'Baseline Alert' -InvokingCommand 'Invoke-CIPPBaselineStandard' `
-                            -UseStandardizedSchema:$([boolean]$Config.UseStandardizedSchema)
-                    }
-                } else {
-                    $null = Send-CIPPAlert -Type 'email' -Title $Title -HTMLContent $EmailTemplate.htmlcontent -TenantFilter $TenantFilter -APIName 'Baselines'
-                    $null = Send-CIPPAlert -Type 'webhook' -Title $Title -JSONContent $WebhookData -TenantFilter $TenantFilter `
+                if ($SendEmail) {
+                    $null = Send-CIPPAlert -Type 'email' -Title $Title -HTMLContent $EmailTemplate.htmlcontent -TenantFilter $TenantFilter -altEmail $AlertEmails -APIName 'Baselines'
+                }
+                if ($SendWebhook) {
+                    $WebhookData = [PSCustomObject]@{
+                        Title           = $Title
+                        Tenant          = $TenantFilter
+                        DriftCount      = @($Alerts.Where({ $_.Event -eq 'Drift' })).Count
+                        RemediatedCount = @($Alerts.Where({ $_.Event -eq 'Remediated' })).Count
+                        ConflictCount   = @($Alerts.Where({ $_.Event -eq 'Conflict' })).Count
+                        Standards       = @($Alerts | Select-Object Event, Standard, Label, Category, Baseline, Stage, Differences, ConflictWith, RunId)
+                    } | ConvertTo-Json -Depth 10 -Compress
+                    $null = Send-CIPPAlert -Type 'webhook' -Title $Title -JSONContent $WebhookData -TenantFilter $TenantFilter -altWebhook $AlertWebhookUrl `
                         -APIName 'Baselines' -SchemaSource 'Baseline Alert' -InvokingCommand 'Invoke-CIPPBaselineStandard' `
                         -UseStandardizedSchema:$([boolean]$Config.UseStandardizedSchema)
-                    # Gate here so Send-CIPPAlert's skip warning only fires for deliveries someone asked for.
-                    if ($Config.sendtoIntegration) {
-                        # PSA tickets get the style-free fragment: Halo stores the full email's
-                        # <style> block but never applies it, which strips the tables bare.
-                        $PsaTemplate = New-CIPPAlertTemplate -Format 'psa' -InputObject 'baseline' -Data $Alerts -CIPPURL $CIPPURL -Tenant $TenantFilter
-                        $null = Send-CIPPAlert -Type 'psa' -Title $Title -HTMLContent $PsaTemplate.htmlcontent -TenantFilter $TenantFilter -APIName 'Baselines'
-                    }
+                }
+                # Gate here so Send-CIPPAlert's skip warning only fires for deliveries someone asked for.
+                if ($SendPsa -and $Config.sendtoIntegration) {
+                    # PSA tickets get the style-free fragment: Halo stores the full email's
+                    # <style> block but never applies it, which strips the tables bare.
+                    $PsaTemplate = New-CIPPAlertTemplate -Format 'psa' -InputObject 'baseline' -Data $Alerts -CIPPURL $CIPPURL -Tenant $TenantFilter
+                    $null = Send-CIPPAlert -Type 'psa' -Title $Title -HTMLContent $PsaTemplate.htmlcontent -TenantFilter $TenantFilter -APIName 'Baselines'
                 }
             }
 
