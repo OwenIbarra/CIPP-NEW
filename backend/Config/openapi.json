@@ -841,7 +841,7 @@
         "tags": [
           "Tenant > Standards"
         ],
-        "description": "Creates or updates a baseline. There is no baseline blob: the Baselines\ndelta rows (design doc §4.1) are the editable source of truth for every standard's\nconfiguration, and the BaselineRollouts row (§12.2) holds the baseline-level data -\nname, description, exclusions, alert destinations, and the ordered stage definitions.\nBaselines are reconstructed from those rows on read. The actual write lives in\nNew-CIPPBaseline, shared with the community-repo import. With managedRequestId the\nsave creates the baseline CyberDrain delivered for that custom request.",
+        "description": "Creates or updates a baseline. There is no baseline blob: the Baselines\ndelta rows (design doc §4.1) are the editable source of truth for every standard's\nconfiguration, and the BaselineRollouts row (§12.2) holds the baseline-level data -\nname, description, exclusions, alert destinations, and the ordered stage definitions.\nBaselines are reconstructed from those rows on read. The actual write lives in\nNew-CIPPBaseline, shared with the community-repo import. With managedRequestId the\nsave creates the baseline CyberDrain delivered for that custom request.\nWith saveAsPending, or whenever the baseline requires a second approver, the change is\nstored as a pending revision: pilot tenants run it, everyone else keeps the approved\nrevision until it is promoted.",
         "requestBody": {
           "required": false,
           "content": {
@@ -897,6 +897,17 @@
                   "managedVersion": {
                     "type": "string"
                   },
+                  "pilotTenants": {
+                    "type": "string",
+                    "description": "Staged rollout: the tenants that run a pending revision before it is promoted, stored verbatim like assignedTo, and whether promoting needs a second user's approval. Callers that rebuild a baseline without them (imports, moves) keep the saved values."
+                  },
+                  "requireApproval": {
+                    "type": "boolean"
+                  },
+                  "saveAsPending": {
+                    "type": "boolean",
+                    "description": "Optional. Save the change as a pending revision that runs on the pilot tenants only, until it is promoted."
+                  },
                   "stages": {
                     "type": "array",
                     "items": {
@@ -951,6 +962,12 @@
                     "alertWebhookUrl": {
                       "x-cipp-field-source": "storage"
                     },
+                    "approvedAt": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "approvedBy": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "assignedTo": {
                       "type": "string",
                       "x-cipp-field-source": "storage"
@@ -998,6 +1015,15 @@
                       "x-cipp-field-source": "backend"
                     },
                     "PartitionKey": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "pilotTenants": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "proposedBy": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "requireApproval": {
                       "x-cipp-field-source": "storage"
                     },
                     "Results": {
@@ -16352,6 +16378,63 @@
         "x-cipp-role": "Tenant.Application.ReadWrite"
       }
     },
+    "/api/ExecApproveBaselineRevision": {
+      "post": {
+        "summary": "Approve and promote a baseline's pending revision",
+        "operationId": "ExecApproveBaselineRevision",
+        "tags": [
+          "Tenant > Standards"
+        ],
+        "description": "The second-approver step of a staged baseline rollout: promotes a baseline's pending\nrevision to every assigned tenant. The approver must be a different user from the one who\nproposed the revision. Who proposed and who approved it, and when, go to the logbook.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ID": {
+                    "type": "string",
+                    "description": "The baseline's GUID."
+                  }
+                },
+                "required": [
+                  "ID"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.BaselineApproval.ReadWrite",
+        "x-cipp-any-tenant": true
+      }
+    },
     "/api/ExecAppServiceDomains": {
       "post": {
         "summary": "Manage custom domains (hostname bindings) and managed certificates on the CIPP App Service.",
@@ -18036,6 +18119,9 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
@@ -18049,6 +18135,63 @@
           }
         ],
         "x-cipp-role": "Tenant.Baselines.ReadWrite"
+      }
+    },
+    "/api/ExecBaselineApprovalPolicy": {
+      "post": {
+        "summary": "Set the baseline approval policy",
+        "operationId": "ExecBaselineApprovalPolicy",
+        "tags": [
+          "CIPP > Settings"
+        ],
+        "description": "Turns on or off the instance-wide rule that every baseline change is saved as a pending\nrevision and needs a second user's approval before it reaches all assigned tenants.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requireApproval": {
+                    "type": "string",
+                    "description": "Whether every baseline change needs a second approver."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.AppSettings.ReadWrite",
+        "x-cipp-any-tenant": true
       }
     },
     "/api/ExecBaselineExpiryPolicy": {
@@ -18267,6 +18410,67 @@
           }
         ],
         "x-cipp-role": "Tenant.Baselines.ReadWrite"
+      }
+    },
+    "/api/ExecBaselineRevision": {
+      "post": {
+        "summary": "Promote or discard a baseline's pending revision",
+        "operationId": "ExecBaselineRevision",
+        "tags": [
+          "Tenant > Standards"
+        ],
+        "description": "Promote sends a baseline's pending revision to every assigned tenant, for baselines that do\nnot require a second approver (those are promoted with ExecApproveBaselineRevision).\nDiscard drops the pending revision, so the pilot tenants go back to the approved revision.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "Action": {
+                    "type": "string",
+                    "description": "Promote or Discard."
+                  },
+                  "ID": {
+                    "type": "string",
+                    "description": "The baseline's GUID."
+                  }
+                },
+                "required": [
+                  "ID"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.Baselines.ReadWrite",
+        "x-cipp-any-tenant": true
       }
     },
     "/api/ExecBaselineRun": {
@@ -32701,6 +32905,12 @@
                     "alertWebhookUrl": {
                       "x-cipp-field-source": "storage"
                     },
+                    "approvedAt": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "approvedBy": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "assignedTo": {
                       "type": "string",
                       "x-cipp-field-source": "storage"
@@ -32768,8 +32978,17 @@
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
+                    "pilotTenants": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "proposedBy": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "removed": {
                       "x-cipp-field-source": "backend"
+                    },
+                    "requireApproval": {
+                      "x-cipp-field-source": "storage"
                     },
                     "Results": {
                       "x-cipp-field-source": "backend"
@@ -53269,6 +53488,48 @@
         "x-cipp-role": "Tenant.Baselines.Read"
       }
     },
+    "/api/ListBaselineApprovalPolicy": {
+      "get": {
+        "summary": "Baseline approval policy",
+        "operationId": "ListBaselineApprovalPolicy",
+        "tags": [
+          "Tenant > Standards"
+        ],
+        "description": "Returns whether every baseline change needs a second user's approval before it reaches all\nassigned tenants. Baselines can also require approval individually.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Not described statically: this endpoint returns the upstream response as-is, so its fields are determined by the upstream API rather than by CIPP. Call the endpoint to see the actual shape, or add a response schema in backend/Config/openapi-overrides."
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.Baselines.Read",
+        "x-cipp-any-tenant": true
+      }
+    },
     "/api/ListBaselineExpiryPolicy": {
       "get": {
         "summary": "Baseline expiry policy",
@@ -53427,6 +53688,9 @@
                         "x-cipp-field-source": "frontend"
                       },
                       "remediationPosture": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "revisionStatus": {
                         "x-cipp-field-source": "frontend"
                       },
                       "source": {
@@ -69496,6 +69760,12 @@
                       "alertWebhookUrl": {
                         "x-cipp-field-source": "storage"
                       },
+                      "approvedAt": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "approvedBy": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "assignedTo": {
                         "type": "string",
                         "x-cipp-field-source": "storage"
@@ -69549,6 +69819,15 @@
                         "x-cipp-field-source": "backend"
                       },
                       "PartitionKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "pilotTenants": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "proposedBy": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "requireApproval": {
                         "x-cipp-field-source": "storage"
                       },
                       "RowKey": {
@@ -69970,6 +70249,12 @@
                       "alertWebhookUrl": {
                         "x-cipp-field-source": "storage"
                       },
+                      "approvedAt": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "approvedBy": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "assignedTo": {
                         "type": "string",
                         "x-cipp-field-source": "storage"
@@ -70041,6 +70326,15 @@
                         "x-cipp-field-source": "backend"
                       },
                       "PartitionKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "pilotTenants": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "proposedBy": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "requireApproval": {
                         "x-cipp-field-source": "storage"
                       },
                       "RowKey": {
@@ -85672,7 +85966,7 @@
         "tags": [
           "Tenant > Standards"
         ],
-        "description": "Deletes a baseline with its rollout state, delta rows, and resolved rows - the\nalignment view reflects the removal immediately.",
+        "description": "Deletes a baseline with its pending revision, rollout state, delta rows, and resolved rows - the\nalignment view reflects the removal immediately.",
         "requestBody": {
           "required": true,
           "content": {
