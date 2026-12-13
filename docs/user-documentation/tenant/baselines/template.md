@@ -51,11 +51,16 @@ When a tenant is onboarded with the option to exclude it from All Tenants standa
 
 | Field                                          | Description                                                                                                                            |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Custom alert email addresses (comma separated) | Sends this baseline's alerts to these addresses instead of the global notification settings.                                           |
-| Custom webhook URL                             | Sends this baseline's alerts to this webhook instead of the global notification settings.                                              |
+| Custom alert email addresses (comma separated) | Sends this baseline's email alerts to these addresses instead of the address in the global notification settings.                      |
+| Custom webhook URL                             | Sends this baseline's webhook alerts to this webhook instead of the webhook in the global notification settings.                       |
+| Send alerts to                                 | The channels this baseline's alerts go to: **PSA ticket**, **Email**, **Webhook**, or any mix. Leave it empty for the default routing. |
 | Disable Alerts for this baseline               | Stops all email, webhook, and PSA notifications for the baseline. Deviations are still detected and still shown on the Alignment page. |
 
-Leave the address and webhook fields empty to deliver through the global CIPP notification settings. Which events raise an alert at all is set per standard, in the standard's own settings.
+With **Send alerts to** left empty, alerts go through the global CIPP notification settings (email, webhook, and PSA). If you fill in a custom email address or webhook, the baseline's alerts go only to those, and no PSA ticket is created.
+
+Choose channels in **Send alerts to** when you want to decide exactly where the alerts go. For example, pick **Email** and **Webhook** to keep a baseline out of your PSA, so its alerts reach your mailbox instead of creating tickets. Each chosen channel uses the custom address or webhook above when you have set one, and the global notification settings otherwise. PSA tickets also need the PSA integration turned on in the notification settings. The note under the field sums up where alerts will go.
+
+Which events raise an alert at all is set per standard, in the standard's own settings.
 
 ## Setup Progress
 
@@ -115,6 +120,8 @@ Three settings are common to every standard.
 | Alert when remediated                          | Raises an alert when automatic fixing corrects a setting that was not compliant. A setting that is reapplied on every run while already compliant raises no further alert.                                                                                                                                                                                             |
 
 **Set all standards to** applies any one of those settings across every standard in the stage at once.
+
+While a standard raises alerts, it also has a **Custom alert title (optional)** field. The title replaces the standard's name in the email subject, the PSA ticket title, and the webhook title, so your service desk sees something like "Enterprise apps not used in 365 days" instead of "Baseline change detected: Disable enterprise applications that have not signed in for a number of days". The tenant name is still added in front. A standard with a custom title is sent as its own alert rather than combined with the tenant's other baseline alerts, so the title always reaches the ticket. Leave the field empty to keep the standard's name. Standards with a custom title show a **Custom alert title** chip in the stage list.
 
 **Detect Intune Drift** and **Detect Conditional Access Drift** work differently from other standards. Instead of checking one setting, they raise a deviation for every Intune or Conditional Access policy in the tenant that no baseline template covers. They never change anything automatically, even with automatic fixing turned on. Review each policy on the [Alignment](alignment.md) page, where denying it removes the policy on the next run. Temporary travel policies created by Vacation Mode are not reported.
 
