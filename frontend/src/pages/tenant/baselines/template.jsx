@@ -23,7 +23,7 @@ import {
 } from '@mui/material'
 import { CippIcons } from '../../../utils/icon-registry'
 import { Grid } from '@mui/system'
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useRouter } from 'next/router'
 import Link from 'next/link'
@@ -39,6 +39,7 @@ import { useDialog } from '../../../hooks/use-dialog'
 import { CippFormTenantSelector } from '../../../components/CippComponents/CippFormTenantSelector'
 import CippBaselineStandardItem, { copyStandardToStage } from '../../../components/CippBaselines/CippBaselineStandardItem'
 import CippBaselineStandardDialog from '../../../components/CippBaselines/CippBaselineStandardDialog'
+import CippBaselinePendingRevision from '../../../components/CippBaselines/CippBaselinePendingRevision'
 import { variableBindingProblem } from '../../../components/CippBaselines/CippBaselineStandardSettings'
 import { useCustomVariableOptions } from '../../../hooks/use-custom-variables'
 import { PermissionButton } from '../../../utils/permissions'
@@ -1075,6 +1076,7 @@ const Page = () => {
   // outcome) shows there; lastSavedId drives the post-save prompt once it is closed.
   const saveDialog = useDialog()
   const [lastSavedId, setLastSavedId] = useState(null)
+  const [lastSavedPending, setLastSavedPending] = useState(false)
   const [saveProblems, setSaveProblems] = useState([])
   const allCustomVariables = useCustomVariableOptions()
   const onBaselineSaved = (result) => {
@@ -1087,6 +1089,7 @@ const Page = () => {
     setSaveTargetId(savedId)
     setLoadedTemplateId(savedId)
     setLastSavedId(savedId)
+    setLastSavedPending(result?.Metadata?.pending === true)
     setStages((prev) =>
       prev.map((stage, index) => ({ ...stage, sourceStage: index + 1 }))
     )
@@ -1142,6 +1145,10 @@ const Page = () => {
           (entry) => entry.GUID === (draftKey ? saveTargetId : router.query.id)
         )
   const isDelivery = !!template && template === draftApi.data?.Results
+  // The editor works on a baseline's pending revision when it has one, so edits continue the
+  // proposal instead of starting again from the approved revision.
+  const pendingRevision = !router.query.clone && !isDelivery ? template?.pendingRevision ?? null : null
+  const editorSource = pendingRevision?.template ? { ...template, ...pendingRevision.template } : template
   // A clone isn't pushed to the source repo yet, so it drops the synced badge/option.
   const templateSource = !router.query.clone && template?.source ? template.source : null
   const templateSourceUrl = !router.query.clone ? template?.sourceUrl : null
@@ -1165,6 +1172,8 @@ const Page = () => {
       alertWebhookUrl: '',
       disableAlerts: false,
       disableScheduledRuns: false,
+      pilotTenants: [],
+      requireApproval: false,
     },
   })
   const watchForm = useWatch({ control: formControl.control })
@@ -1175,33 +1184,35 @@ const Page = () => {
     setLoadedTemplateId(template.GUID)
     setSaveTargetId(router.query.clone || isDelivery ? null : template.GUID)
     setEditorGeneration((generation) => generation + 1)
-    setStages(buildEditorStages(template))
-    setActiveStage(keepActiveStage ? Math.min(activeStage, Math.max((template.stages?.length ?? 1) - 1, 0)) : 0)
+    setStages(buildEditorStages(editorSource))
+    setActiveStage(keepActiveStage ? Math.min(activeStage, Math.max((editorSource.stages?.length ?? 1) - 1, 0)) : 0)
     setKeepActiveStage(false)
     setHasUnsavedChanges(false)
     formControl.reset({
       templateName: router.query.clone
-        ? `${template.templateName} (Clone)`
-        : template.templateName,
-      description: template.description,
-      alertEmails: template.alertEmails ?? '',
-      alertWebhookUrl: template.alertWebhookUrl ?? '',
-      disableAlerts: template.disableAlerts === true,
-      disableScheduledRuns: template.disableScheduledRuns === true,
+        ? `${editorSource.templateName} (Clone)`
+        : editorSource.templateName,
+      description: editorSource.description,
+      alertEmails: editorSource.alertEmails ?? '',
+      alertWebhookUrl: editorSource.alertWebhookUrl ?? '',
+      disableAlerts: editorSource.disableAlerts === true,
+      disableScheduledRuns: editorSource.disableScheduledRuns === true,
       // The tenant selector's own option objects round-trip verbatim through the API
       // (assignments/exclusions); older saves fall back to name-based options.
       tenantFilter:
-        toOptionArray(template.assignments) ??
-        (template.assignedTenants ?? []).map((value) => ({
+        toOptionArray(editorSource.assignments) ??
+        (editorSource.assignedTenants ?? []).map((value) => ({
           label: value,
           value,
         })),
       excludedTenants:
-        toOptionArray(template.exclusions) ??
-        (template.excludedTenants ?? []).map((value) => ({
+        toOptionArray(editorSource.exclusions) ??
+        (editorSource.excludedTenants ?? []).map((value) => ({
           label: value,
           value,
         })),
+      pilotTenants: toOptionArray(editorSource.pilotTenants) ?? [],
+      requireApproval: editorSource.requireApproval === true,
     })
   }
 
@@ -1535,6 +1546,13 @@ const Page = () => {
         alertWebhookUrl: values.alertWebhookUrl,
         disableAlerts: values.disableAlerts === true,
         disableScheduledRuns: values.disableScheduledRuns === true,
+        pilotTenants: (values.pilotTenants ?? []).map((entry) =>
+          entry && typeof entry === 'object'
+            ? { label: entry.label, value: entry.value, type: entry.type }
+            : entry
+        ),
+        requireApproval: values.requireApproval === true,
+        ...(dialogValues.saveAsPending ? { saveAsPending: true } : {}),
         stages: stages.map(
           (stage) =>
             stageSerializers.current[stage.key]?.() ?? {
@@ -1583,6 +1601,10 @@ const Page = () => {
     setSaveProblems(problems)
     if (problems.length === 0) saveDialog.handleOpen()
   }
+
+  // Memoized: the dialog resets its form whenever its default values change identity.
+  const hasPendingRevision = !!pendingRevision
+  const saveDefaults = useMemo(() => ({ saveAsPending: hasPendingRevision }), [hasPendingRevision])
 
   const pageTitle = isDelivery
     ? managedRequestId
@@ -1739,12 +1761,26 @@ const Page = () => {
               </Button>
             }
           >
-            Baseline saved. Want to see where the assigned tenants stand? A
-            check makes no changes - results appear on the Alignment page.
-            Otherwise the schedule picks it up within 12 hours.
+            {lastSavedPending
+              ? 'Saved as a pending revision. Its pilot tenants run it on the next check; everyone else keeps the approved revision until it is promoted.'
+              : 'Baseline saved. Want to see where the assigned tenants stand? A check makes no changes - results appear on the Alignment page. Otherwise the schedule picks it up within 12 hours.'}
           </Alert>
         )}
         <CippApiResults apiObject={runAfterSave} />
+        {pendingRevision && (
+          <Alert severity="info">
+            You are editing this baseline&apos;s pending revision. Saving
+            updates the proposal; the approved revision keeps running on every
+            tenant that is not a pilot.
+          </Alert>
+        )}
+        {pendingRevision && (
+          <CippBaselinePendingRevision
+            baseline={template}
+            catalogByName={catalogByName}
+            onChanged={reloadSavedBaseline}
+          />
+        )}
 
         <Grid container spacing={3}>
           <Grid size={{ xs: 12, lg: 4 }}>
@@ -1792,6 +1828,37 @@ const Page = () => {
                     With scheduled runs disabled, this baseline only executes
                     when you run it yourself - drift is not detected or
                     remediated in between.
+                  </Typography>
+                </Stack>
+              </CippButtonCard>
+              <CippButtonCard title="Staged Rollout">
+                <Stack spacing={2}>
+                  <CippFormTenantSelector
+                    formControl={formControl}
+                    name="pilotTenants"
+                    label="Pilot Tenants"
+                    includeGroups={true}
+                    required={false}
+                    disableClearable={false}
+                  />
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                    Save a change as a pending revision and only these tenants
+                    run it. Every other assigned tenant keeps the approved
+                    revision until you promote it. Pilot tenants must also be
+                    assigned to this baseline.
+                  </Typography>
+                  <CippFormComponent
+                    type="switch"
+                    name="requireApproval"
+                    label="Require a second approver"
+                    formControl={formControl}
+                  />
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                    Every change is saved as a pending revision, and someone
+                    other than its author, with the Baseline Approval
+                    permission, has to approve it before it reaches every
+                    tenant. Changes to these two settings also apply only once
+                    a revision is approved.
                   </Typography>
                 </Stack>
               </CippButtonCard>
@@ -1948,16 +2015,30 @@ const Page = () => {
         api={{
           url: '/api/AddBaseline',
           type: 'POST',
-          confirmText: 'Save this baseline? Assigned tenants are checked on the schedule unless scheduled runs are disabled.',
+          confirmText: template?.approvalRequired && !router.query.clone && !isDelivery
+            ? 'This baseline needs a second approver, so this change is saved as a pending revision. Pilot tenants run it; every other tenant keeps the approved revision until someone else approves it.'
+            : 'Save this baseline? Assigned tenants are checked on the schedule unless scheduled runs are disabled.',
           customDataformatter: (row, action, formData) => buildBaselinePayload(formData),
           onSuccess: onBaselineSaved,
         }}
-        fields={buildSyncedTemplateFields({
-          source: templateSource,
-          canSaveToGitHub,
-          kind: 'baseline',
-          hasLocalChanges: templateHasLocalChanges,
-        })}
+        fields={[
+          ...(buildSyncedTemplateFields({
+            source: templateSource,
+            canSaveToGitHub,
+            kind: 'baseline',
+            hasLocalChanges: templateHasLocalChanges,
+          }) ?? []),
+          ...(saveTargetId && !template?.approvalRequired
+            ? [
+                {
+                  type: 'switch',
+                  name: 'saveAsPending',
+                  label: 'Save as a pending revision (pilot tenants first)',
+                },
+              ]
+            : []),
+        ]}
+        defaultvalues={saveDefaults}
         row={{}}
         relatedQueryKeys={['ListBaseline*']}
       />

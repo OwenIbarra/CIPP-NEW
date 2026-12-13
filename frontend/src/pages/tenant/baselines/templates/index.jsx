@@ -102,6 +102,14 @@ const Page = () => {
       target: '_self',
     },
     {
+      label: 'Review Pending Revision',
+      link: '/tenant/baselines/template?id=[GUID]',
+      icon: <CippIcons.Compare />,
+      color: 'warning',
+      target: '_self',
+      condition: (row) => !!row.pendingRevision,
+    },
+    {
       label: 'Clone & Edit Baseline',
       link: '/tenant/baselines/template?id=[GUID]&clone=true',
       icon: <CippIcons.CopyAll />,
@@ -259,6 +267,15 @@ const Page = () => {
                   : 'N/A',
               },
               { label: 'Updated By', value: row.updatedBy },
+              { label: 'Pending Revision', value: row.revisionStatus },
+              ...(row.approvedBy
+                ? [
+                    {
+                      label: 'Last Approved',
+                      value: `${row.approvedBy}, ${parseCippDate(row.approvedAt).toLocaleString()}`,
+                    },
+                  ]
+                : []),
               ...(row.isManaged
                 ? [
                     { label: 'Managed By', value: 'CyberDrain' },
@@ -439,6 +456,11 @@ const Page = () => {
     {
       filterName: 'Managed by CyberDrain',
       value: [{ id: 'isManaged', value: 'Yes' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Awaiting approval',
+      value: [{ id: 'revisionStatus', value: 'Awaiting approval' }],
       type: 'column',
     },
   ]
@@ -728,6 +750,7 @@ const Page = () => {
         'stageNames',
         'assignedTenants',
         'remediationPosture',
+        'revisionStatus',
         'updatedAt',
         'updatedBy',
       ]}
