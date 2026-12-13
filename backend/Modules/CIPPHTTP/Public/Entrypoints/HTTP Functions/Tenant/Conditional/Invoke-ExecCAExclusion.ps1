@@ -3,11 +3,29 @@ function Invoke-ExecCAExclusion {
     .FUNCTIONALITY
         Entrypoint
     .ROLE
-        Tenant.ConditionalAccess.ReadWrite
+        Tenant.ConditionalAccess.ReadWrite,Identity.VacationMode.ReadWrite
+    .DESCRIPTION
+        Adds or removes users from a Conditional Access policy's exclusions, or schedules a Vacation Mode exclusion when vacation is true. Identity.VacationMode.ReadWrite only allows the Vacation Mode schedule without a travel policy; anything else needs Tenant.ConditionalAccess.ReadWrite.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
     $Headers = $Request.Headers
+
+    # Editing a policy's exclusions directly or creating a travel policy goes beyond the vacation exclusion group
+    if ($Request.Body.vacation -ne $true -or $Request.Body.CreateTravelPolicy -eq $true) {
+        try {
+            Assert-CippTenantAccess -Request $Request -TenantFilter $Request.Body.tenantFilter -RequiredPermission 'Tenant.ConditionalAccess.ReadWrite'
+        } catch {
+            $Refusal = 'Changing Conditional Access policy exclusions outside Vacation Mode needs the Conditional Access read/write permission. {0}'
+            if ($Request.Body.vacation -eq $true) { $Refusal = 'A temporary travel policy creates a Conditional Access policy, which needs the Conditional Access read/write permission. {0}' }
+            $Refusal = $Refusal -f $_.Exception.Message
+            Write-LogMessage -headers $Headers -API 'Invoke-ExecCAExclusion' -message $Refusal -Sev 'Warning' -tenant $Request.Body.tenantFilter -LogData (Get-CippException -Exception $_)
+            return ([HttpResponseContext]@{
+                    StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+                    Body       = @{ Results = $Refusal }
+                })
+        }
+    }
 
     try {
         #If UserId is a guid, get the user's UPN

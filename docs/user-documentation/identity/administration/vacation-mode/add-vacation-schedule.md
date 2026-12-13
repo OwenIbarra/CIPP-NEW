@@ -22,6 +22,10 @@ The users the vacation applies to. Several can be selected, and the changes belo
 
 Six switches, each revealing its own settings. Enable whichever apply.
 
+{% hint style="info" %}
+Some switches need more than the **Vacation Mode** permission. Mailbox permissions and mail forwarding need **Exchange Mailbox** read/write, group membership needs **Groups** read/write, and the temporary travel policy needs **Conditional Access** read/write, because it creates a new Conditional Access policy. When your role lacks one, its switch is greyed out with a note saying which permission it needs, and a tenant default that would turn it on is switched off. See [#permissions](README.md#permissions "mention").
+{% endhint %}
+
 #### Enable CA Policy Exclusion
 
 Excludes the selected users from Conditional Access policies for the duration.

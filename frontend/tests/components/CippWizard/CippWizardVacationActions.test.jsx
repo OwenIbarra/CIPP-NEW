@@ -5,6 +5,22 @@ import { useForm } from 'react-hook-form'
 import { renderWithProviders } from '../../test-utils'
 import { CippWizardVacationActions } from '../../../src/components/CippWizard/CippWizardVacationActions'
 import { ApiGetCall } from '../../../src/api/ApiCall'
+import { hasPermission } from '../../../src/utils/permissions'
+
+const ALL_PERMISSIONS = [
+  'Identity.VacationMode.ReadWrite',
+  'Tenant.ConditionalAccess.ReadWrite',
+  'Exchange.Mailbox.Read',
+  'Exchange.Mailbox.ReadWrite',
+  'Identity.Group.ReadWrite',
+]
+let userPermissions = ALL_PERMISSIONS
+vi.mock('../../../src/hooks/use-permissions', () => ({
+  usePermissions: () => ({
+    isAuthenticated: true,
+    checkPermissions: (required) => hasPermission(userPermissions, required),
+  }),
+}))
 
 vi.mock('../../../src/api/ApiCall', () => ({
   ApiGetCall: vi.fn(),
@@ -92,7 +108,116 @@ describe('CippWizardVacationActions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     formApi = null
+    userPermissions = ALL_PERMISSIONS
     mockApis()
+  })
+
+  describe('a role with only the Vacation Mode permission', () => {
+    const VACATION_ONLY = [
+      'CIPP.Core.Read',
+      'Identity.VacationMode.Read',
+      'Identity.VacationMode.ReadWrite',
+    ]
+    const switchFor = (label) => screen.getByLabelText(label)
+
+    it('keeps CA exclusion, location alerts and out of office available', () => {
+      userPermissions = VACATION_ONLY
+      renderWithProviders(<Harness />)
+
+      expect(switchFor('Enable CA Policy Exclusion')).toBeEnabled()
+      expect(
+        switchFor('Exclude from location-based audit log alerts')
+      ).toBeEnabled()
+    })
+
+    it('disables mailbox permissions, forwarding and group membership and says which permission they need', () => {
+      userPermissions = VACATION_ONLY
+      renderWithProviders(<Harness />)
+
+      expect(switchFor('Enable Mailbox Permissions')).toBeDisabled()
+      expect(switchFor('Enable Mail Forwarding')).toBeDisabled()
+      expect(
+        switchFor('Add users to group(s) for the duration of the vacation')
+      ).toBeDisabled()
+      expect(
+        screen.getByText(/Granting mailbox access needs the Exchange mailbox/)
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(/Forwarding mail needs the Exchange mailbox/)
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(/Changing group membership needs the Groups/)
+      ).toBeInTheDocument()
+    })
+
+    it('disables the travel policy and switches off a tenant default that turns it on', async () => {
+      userPermissions = VACATION_ONLY
+      mockApis({ policies: [{ id: 'p1', displayName: 'CA001' }] })
+      renderWithProviders(
+        <Harness
+          defaultValues={{
+            tenantFilter: {
+              value: 'contoso.com',
+              addedFields: {
+                vacationDefaults: {
+                  PolicyId: [{ value: 'p1', label: 'CA001' }],
+                  createTravelPolicy: true,
+                },
+              },
+            },
+          }}
+        />
+      )
+
+      await waitFor(() =>
+        expect(formApi.getValues('enableCAExclusion')).toBe(true)
+      )
+      await waitFor(() =>
+        expect(formApi.getValues('createTravelPolicy')).toBe(false)
+      )
+      expect(
+        switchFor(
+          'Create temporary travel policy (only allow sign-ins from the travel destination)'
+        )
+      ).toBeDisabled()
+      expect(
+        screen.getByText(/creates a new Conditional Access policy/)
+      ).toBeInTheDocument()
+    })
+
+    it('does not read the current out of office message', async () => {
+      userPermissions = VACATION_ONLY
+      renderWithProviders(
+        <Harness
+          defaultValues={{
+            tenantFilter: 'contoso.com',
+            enableOOO: true,
+            Users: [
+              {
+                value: 'u',
+                addedFields: { userPrincipalName: 'sseck@contoso.com' },
+              },
+            ],
+          }}
+        />
+      )
+
+      const oooCall = ApiGetCall.mock.calls.find(
+        ([options]) => options.url === '/api/ListOoO'
+      )
+      expect(oooCall[0].waiting).toBe(false)
+    })
+
+    it('leaves every action available to a role with the usual permissions', () => {
+      renderWithProviders(<Harness />)
+
+      expect(switchFor('Enable Mailbox Permissions')).toBeEnabled()
+      expect(switchFor('Enable Mail Forwarding')).toBeEnabled()
+      expect(
+        switchFor('Add users to group(s) for the duration of the vacation')
+      ).toBeEnabled()
+      expect(screen.queryByText(/Ask a CIPP admin/)).not.toBeInTheDocument()
+    })
   })
 
   describe('gating each vacation action', () => {

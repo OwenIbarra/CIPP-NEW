@@ -68,9 +68,17 @@ Describe 'Endpoints that accept a tenant group' {
     }
 
     It 'read their tenants through something that honours the request scope' {
-        $Offenders = @($script:Marked.Where({
-                    $_.Commands.Where({ $Callee = "$($_.GetCommandName())"; $script:EstateHelpers.Contains($Callee) -or ($script:Sources -contains $Callee -and (& $script:EstateCall $_)) }, 'First').Count -eq 0
-                }).Name)
+        # Forwarding the request to another tenant group endpoint that passes counts as well
+        $Passing = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        do {
+            $Added = 0
+            foreach ($Endpoint in $script:Marked) {
+                if ($Passing.Contains($Endpoint.Name)) { continue }
+                $Reads = $Endpoint.Commands.Where({ $Callee = "$($_.GetCommandName())"; $Passing.Contains($Callee) -or $script:EstateHelpers.Contains($Callee) -or ($script:Sources -contains $Callee -and (& $script:EstateCall $_)) }, 'First')
+                if ($Reads.Count) { $null = $Passing.Add($Endpoint.Name); $Added++ }
+            }
+        } while ($Added)
+        $Offenders = @($script:Marked.Where({ -not $Passing.Contains($_.Name) }).Name)
         $Offenders | Should -BeNullOrEmpty -Because 'a group view of an endpoint that never reads the request scope returns every tenant'
     }
 }

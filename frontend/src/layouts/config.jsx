@@ -80,7 +80,7 @@ export const nativeMenuItems = [
           {
             title: 'Vacation Mode',
             path: '/identity/administration/vacation-mode',
-            permissions: ['Identity.User.*'],
+            permissions: ['Identity.User.*', 'Identity.VacationMode.*'],
           },
           {
             title: 'Onboarding Wizard',

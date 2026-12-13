@@ -32,8 +32,10 @@ BeforeAll {
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
     function Get-CippException { param($Exception) @{ NormalizedError = "$Exception" } }
     function Get-NormalizedError { param($message) $message }
+    function Assert-CippTenantAccess { param($Request, $TenantFilter, $RequiredPermission) }
 
     . $FunctionPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
 
     function New-ExclusionRequest {
         param([hashtable]$Body = @{})
@@ -64,6 +66,7 @@ Describe 'Invoke-ExecCAExclusion - vacation group membership' {
         Mock -CommandName Write-LogMessage -MockWith { }
         Mock -CommandName Set-CIPPCAExclusion -MockWith { }
         Mock -CommandName Set-CIPPAuditLogUserExclusion -MockWith { }
+        Mock -CommandName Assert-CippTenantAccess -MockWith { }
         Mock -CommandName New-CIPPGroup -MockWith { [pscustomobject]@{ GroupId = 'new-group-guid' } }
 
         # The endpoint mutates and re-submits one task object, so snapshot each task at call time
@@ -240,6 +243,62 @@ Describe 'Invoke-ExecCAExclusion - vacation group membership' {
             Should -Invoke New-CIPPGroup -Times 0 -Exactly
             $script:ScheduledTasks.Count | Should -Be 0
             "$($Response.Body.Results)" | Should -BeLike '*not found*'
+        }
+    }
+
+    # Identity.VacationMode.ReadWrite also grants this endpoint, so it checks for the Conditional Access
+    # permission itself before anything that goes beyond the vacation exclusion group.
+    Context 'Conditional Access permission' {
+        It 'schedules a plain vacation without asking for the Conditional Access permission' {
+            $null = Invoke-ExecCAExclusion -Request (New-ExclusionRequest)
+
+            Should -Invoke Assert-CippTenantAccess -Times 0 -Exactly
+            $script:ScheduledTasks.Count | Should -Be 2
+        }
+
+        It 'checks the Conditional Access permission on the request tenant for a direct exclusion' {
+            $null = Invoke-ExecCAExclusion -Request (New-ExclusionRequest -Body @{ vacation = 'false'; ExclusionType = 'Add' })
+
+            Should -Invoke Assert-CippTenantAccess -Times 1 -Exactly -ParameterFilter {
+                $RequiredPermission -eq 'Tenant.ConditionalAccess.ReadWrite' -and $TenantFilter -eq 'contoso.com'
+            }
+            Should -Invoke Set-CIPPCAExclusion -Times 1 -Exactly -ParameterFilter { $null -ne $Users }
+        }
+
+        It 'refuses a direct exclusion with 403 and changes nothing when the caller lacks it' {
+            Mock -CommandName Assert-CippTenantAccess -MockWith { throw [System.UnauthorizedAccessException]::new('no CA rights') }
+
+            $Response = Invoke-ExecCAExclusion -Request (New-ExclusionRequest -Body @{ vacation = 'false'; ExclusionType = 'Remove' })
+
+            $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::Forbidden)
+            "$($Response.Body.Results)" | Should -BeLike '*outside Vacation Mode*'
+            Should -Invoke Set-CIPPCAExclusion -Times 0 -Exactly
+            Should -Invoke New-GraphGetRequest -Times 0 -Exactly
+            Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Warning' }
+        }
+
+        It 'refuses a travel policy with 403 and schedules nothing when the caller lacks it' {
+            Mock -CommandName Assert-CippTenantAccess -MockWith { throw [System.UnauthorizedAccessException]::new('no CA rights') }
+
+            $Response = Invoke-ExecCAExclusion -Request (New-ExclusionRequest -Body @{
+                    CreateTravelPolicy = $true
+                    TravelCountries    = @([pscustomobject]@{ value = 'FR'; label = 'France' })
+                })
+
+            $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::Forbidden)
+            "$($Response.Body.Results)" | Should -BeLike '*travel policy*'
+            $script:ScheduledTasks.Count | Should -Be 0
+            Should -Invoke Set-CIPPCAExclusion -Times 0 -Exactly
+        }
+
+        It 'schedules the travel policy when the caller has it' {
+            $null = Invoke-ExecCAExclusion -Request (New-ExclusionRequest -Body @{
+                    CreateTravelPolicy = $true
+                    TravelCountries    = @([pscustomobject]@{ value = 'FR'; label = 'France' })
+                })
+
+            Should -Invoke Assert-CippTenantAccess -Times 1 -Exactly
+            @($script:ScheduledTasks.Command.value) | Should -Contain 'New-CIPPTravelPolicy'
         }
     }
 }

@@ -88,6 +88,9 @@
       "name": "Identity > Administration > Users"
     },
     {
+      "name": "Identity > Administration > VacationMode"
+    },
+    {
       "name": "Identity > Reports"
     },
     {
@@ -19686,6 +19689,7 @@
         "tags": [
           "Tenant > Conditional"
         ],
+        "description": "Adds or removes users from a Conditional Access policy's exclusions, or schedules a Vacation Mode exclusion when vacation is true. Identity.VacationMode.ReadWrite only allows the Vacation Mode schedule without a travel policy; anything else needs Tenant.ConditionalAccess.ReadWrite.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19694,7 +19698,8 @@
                 "type": "object",
                 "properties": {
                   "CreateTravelPolicy": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Editing a policy's exclusions directly or creating a travel policy goes beyond the vacation exclusion group"
                   },
                   "EndDate": {
                     "type": "string"
@@ -19764,7 +19769,8 @@
                     }
                   },
                   "vacation": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Editing a policy's exclusions directly or creating a travel policy goes beyond the vacation exclusion group"
                   }
                 },
                 "required": [
@@ -19780,8 +19786,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "description": "Not described statically: this endpoint returns the upstream response as-is, so its fields are determined by the upstream API rather than by CIPP. Call the endpoint to see the actual shape, or add a response schema in backend/Config/openapi-overrides."
+                  "$ref": "#/components/schemas/StandardResults"
                 }
               }
             }
@@ -48923,6 +48928,63 @@
           }
         ],
         "x-cipp-role": "CIPP.Core.ReadWrite"
+      }
+    },
+    "/api/ExecVacationMode": {
+      "post": {
+        "summary": "Run a Vacation Mode task now",
+        "operationId": "ExecVacationMode",
+        "tags": [
+          "Identity > Administration > VacationMode"
+        ],
+        "description": "Runs one Vacation Mode scheduled task immediately instead of waiting for its scheduled time, for example to end a vacation early. Only tasks Vacation Mode created can be run here.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "RowKey": {
+                    "type": "string",
+                    "description": "The RowKey of the Vacation Mode task to run"
+                  }
+                },
+                "required": [
+                  "RowKey"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Identity.VacationMode.ReadWrite",
+        "x-cipp-any-tenant": true
       }
     },
     "/api/ExecValidateIntuneTemplate": {
@@ -84587,6 +84649,98 @@
         "x-cipp-role": "Exchange.Mailbox.Read"
       }
     },
+    "/api/ListVacationMode": {
+      "get": {
+        "summary": "List Vacation Mode schedules",
+        "operationId": "ListVacationMode",
+        "tags": [
+          "Identity > Administration > VacationMode"
+        ],
+        "description": "Lists the scheduled tasks Vacation Mode created (CA exclusions, location alert exclusions, out of office, mailbox permissions, forwarding, group membership and travel policies) with their state and schedule. Other scheduled tasks are not returned.",
+        "parameters": [
+          {
+            "name": "Reference",
+            "in": "query",
+            "description": "Only tasks whose Reference contains this text, case-insensitive (e.g. a ticket number).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "TaskState",
+            "in": "query",
+            "description": "Only tasks in these states, comma-separated (e.g. 'Planned' or 'Planned,Running').",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantFilter",
+            "in": "query",
+            "description": "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantGroup"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
+                    "properties": {
+                      "ExecutedTime": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Name": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Reference": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "ScheduledTime": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "TaskState": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Tenant": {
+                        "x-cipp-field-source": "frontend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Identity.VacationMode.Read",
+        "x-cipp-any-tenant": true,
+        "x-cipp-tenant-group": true
+      }
+    },
     "/api/ListWorkerHealth": {
       "get": {
         "summary": "ListWorkerHealth",
@@ -89487,6 +89641,63 @@
           }
         ],
         "x-cipp-role": "Identity.User.ReadWrite"
+      }
+    },
+    "/api/RemoveVacationMode": {
+      "post": {
+        "summary": "Cancel a Vacation Mode task",
+        "operationId": "RemoveVacationMode",
+        "tags": [
+          "Identity > Administration > VacationMode"
+        ],
+        "description": "Deletes one Vacation Mode scheduled task without running it. Only tasks Vacation Mode created can be removed here.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ID": {
+                    "type": "string",
+                    "description": "The RowKey of the Vacation Mode task to cancel"
+                  }
+                },
+                "required": [
+                  "ID"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Identity.VacationMode.ReadWrite",
+        "x-cipp-any-tenant": true
       }
     },
     "/api/SetAuthMethod": {

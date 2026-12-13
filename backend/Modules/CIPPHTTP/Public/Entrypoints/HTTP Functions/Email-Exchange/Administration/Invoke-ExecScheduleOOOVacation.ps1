@@ -3,7 +3,7 @@ function Invoke-ExecScheduleOOOVacation {
     .FUNCTIONALITY
         Entrypoint
     .ROLE
-        Exchange.Mailbox.ReadWrite
+        Exchange.Mailbox.ReadWrite,Identity.VacationMode.ReadWrite
     #>
     param($Request, $TriggerMetadata)
 

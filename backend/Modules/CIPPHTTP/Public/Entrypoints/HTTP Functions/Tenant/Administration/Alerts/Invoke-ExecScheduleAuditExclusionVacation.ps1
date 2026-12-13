@@ -3,7 +3,7 @@ function Invoke-ExecScheduleAuditExclusionVacation {
     .FUNCTIONALITY
         Entrypoint
     .ROLE
-        CIPP.Alert.ReadWrite
+        CIPP.Alert.ReadWrite,Identity.VacationMode.ReadWrite
     .SYNOPSIS
         Schedule a location alert exclusion for a vacation period
     .DESCRIPTION

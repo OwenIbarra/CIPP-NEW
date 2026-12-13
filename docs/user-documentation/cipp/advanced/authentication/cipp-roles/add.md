@@ -84,6 +84,8 @@ Permissions are defined in one of two modes, chosen with the **Simple (patterns)
 
 `Identity.PrivilegedUser.ReadWrite` is needed for sensitive actions on users who hold a privileged Entra role: resetting passwords, changing authentication methods, sign-in and session actions, deleting and restoring, changing sensitive properties, offboarding and BEC remediation. A role counts whether it is held directly, through a group, or as a PIM eligibility, and in a partner tenant the AdminAgents and HelpdeskAgents groups and GDAP groups count too. Without the permission those actions are refused for privileged users, and bulk edits, multi-user offboarding and backup restores skip them and carry on with everyone else.
 
+`Identity.VacationMode.ReadWrite` lets a technician schedule [Vacation Mode](../../../../identity/administration/vacation-mode/README.md) Conditional Access exclusions, location-based alert exclusions and out of office replies, and end or cancel those tasks, without any Conditional Access or scheduler permission. It cannot change Conditional Access policies beyond excluding the policy's vacation exclusion group and moving the users in and out of it. Mailbox permissions, forwarding, group membership and the temporary travel policy still need their own permissions. `Identity.VacationMode.Read` only views the Vacation Mode list.
+
 {% hint style="warning" %}
 Note that when creating a custom role to layer with the base role, any permission that you do not define will be evaluated as if you had selected `None`. If you want to preserve the functionality of the base role, be sure to select an option for every category.
 

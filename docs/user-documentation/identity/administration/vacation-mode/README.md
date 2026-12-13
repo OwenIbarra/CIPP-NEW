@@ -56,4 +56,25 @@ Cancelling is per task, not per vacation. Cancelling the task that reverses a ch
 Because a vacation is several independent tasks rather than one object, use the **Reference** column to find every task belonging to the same schedule before cancelling anything.
 {% endhint %}
 
+## Permissions
+
+The **Identity > VacationMode** permission in a custom role covers Vacation Mode on its own, so a technician can schedule it without rights to change Conditional Access policies or the scheduler.
+
+| Permission                        | Lets the technician                                                                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Identity.VacationMode.Read`      | View this page.                                                                                                                                                              |
+| `Identity.VacationMode.ReadWrite` | Schedule Conditional Access exclusions, location-based alert exclusions and out of office replies, and use **End Vacation Now** and **Cancel Vacation Mode** on those tasks. |
+
+A Conditional Access exclusion only excludes the policy's `Vacation Exclusion` group from the policy (created the first time it is needed), then adds the users to that group at the start date and removes them at the end date. The permission cannot edit, create or delete Conditional Access policies, and it does not open the Conditional Access pages or the scheduler.
+
+Changes that give access to someone else's mail or groups, or that create a policy, still need the permission they normally take, both to schedule them and to end or cancel their tasks:
+
+| Change                               | Also needs                           |
+| ------------------------------------ | ------------------------------------ |
+| Mailbox permissions, mail forwarding | `Exchange.Mailbox.ReadWrite`         |
+| Group membership                     | `Identity.Group.ReadWrite`           |
+| Temporary travel policy              | `Tenant.ConditionalAccess.ReadWrite` |
+
+Roles that already ran Vacation Mode through the Conditional Access, mailbox, groups, alert and scheduler permissions keep working without the new permission. **View Task Details** and opening a row need the scheduler permission; without it, **More Info** shows the task's name, tenant, reference, state and times instead.
+
 {% include "../../../../../.gitbook/includes/feature-request.md" %}

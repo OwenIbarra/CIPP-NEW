@@ -18,6 +18,7 @@ import { CippFormUserSelector } from '../CippComponents/CippFormUserSelector'
 import { CippFormGroupSelector } from '../CippComponents/CippFormGroupSelector'
 import { useWatch } from 'react-hook-form'
 import { ApiGetCall } from '../../api/ApiCall'
+import { usePermissions } from '../../hooks/use-permissions'
 import { getCippValidator } from '../../utils/get-cipp-validator'
 import countryList from '../../data/countryList.json'
 
@@ -29,6 +30,19 @@ export const CippWizardVacationActions = (props) => {
 
   const tenantId = currentTenant?.value ?? currentTenant
   const [droppedPolicies, setDroppedPolicies] = useState([])
+
+  // The Vacation Mode permission covers CA exclusions, location alerts and out of office; the rest
+  // still needs the permission each change normally takes
+  const { checkPermissions, isAuthenticated } = usePermissions()
+  const canEditMailboxes = checkPermissions(['Exchange.Mailbox.ReadWrite'])
+  const canReadMailboxes = checkPermissions([
+    'Exchange.Mailbox.Read',
+    'Exchange.Mailbox.ReadWrite',
+  ])
+  const canEditGroups = checkPermissions(['Identity.Group.ReadWrite'])
+  const canCreateCAPolicies = checkPermissions([
+    'Tenant.ConditionalAccess.ReadWrite',
+  ])
 
   const enableCA = useWatch({ control: formControl.control, name: 'enableCAExclusion' })
   const enableLocationAlertExclusion = useWatch({
@@ -78,7 +92,7 @@ export const CippWizardVacationActions = (props) => {
     url: '/api/ListOoO',
     data: { UserId: firstUserUpn, tenantFilter: tenantDomain },
     queryKey: `OOO-${firstUserUpn}-${tenantDomain}`,
-    waiting: !!(enableOOO && firstUserUpn && tenantDomain),
+    waiting: !!(enableOOO && firstUserUpn && tenantDomain && canReadMailboxes),
   })
 
   const isFetchingOOO = oooData.isFetching
@@ -219,6 +233,33 @@ export const CippWizardVacationActions = (props) => {
     formControl.setValue('HIDDEN_seededUsageLocations', [...seeded, ...fresh])
   }, [users, createTravelPolicy, addUsageLocation, formControl])
 
+  // Also switches back off a tenant default the role cannot apply
+  useEffect(() => {
+    if (!isAuthenticated) return
+    if (!canEditMailboxes && enableMailbox) {
+      formControl.setValue('enableMailboxPermissions', false)
+    }
+    if (!canEditMailboxes && enableForwarding) {
+      formControl.setValue('enableForwarding', false)
+    }
+    if (!canEditGroups && enableGroupMembership) {
+      formControl.setValue('enableGroupMembership', false)
+    }
+    if (!canCreateCAPolicies && createTravelPolicy) {
+      formControl.setValue('createTravelPolicy', false)
+    }
+  }, [
+    isAuthenticated,
+    canEditMailboxes,
+    canEditGroups,
+    canCreateCAPolicies,
+    enableMailbox,
+    enableForwarding,
+    enableGroupMembership,
+    createTravelPolicy,
+    formControl,
+  ])
+
   useEffect(() => {
     if (enableForwarding && !forwardOption) {
       formControl.setValue('forwardOption', 'internalAddress')
@@ -323,6 +364,12 @@ export const CippWizardVacationActions = (props) => {
                     label="Create temporary travel policy (only allow sign-ins from the travel destination)"
                     name="createTravelPolicy"
                     formControl={formControl}
+                    disabled={!canCreateCAPolicies}
+                    helperText={
+                      canCreateCAPolicies
+                        ? undefined
+                        : 'This creates a new Conditional Access policy, so it needs the Conditional Access read/write permission. Ask a CIPP admin to add it to your role.'
+                    }
                   />
                 </Grid>
                 <CippFormCondition
@@ -467,6 +514,12 @@ export const CippWizardVacationActions = (props) => {
               name="enableGroupMembership"
               label="Add users to group(s) for the duration of the vacation"
               formControl={formControl}
+              disabled={!canEditGroups}
+              helperText={
+                canEditGroups
+                  ? undefined
+                  : 'Changing group membership needs the Groups read/write permission. Ask a CIPP admin to add it to your role.'
+              }
             />
 
             <CippFormCondition
@@ -523,6 +576,12 @@ export const CippWizardVacationActions = (props) => {
               name="enableMailboxPermissions"
               label="Enable Mailbox Permissions"
               formControl={formControl}
+              disabled={!canEditMailboxes}
+              helperText={
+                canEditMailboxes
+                  ? undefined
+                  : 'Granting mailbox access needs the Exchange mailbox read/write permission. Ask a CIPP admin to add it to your role.'
+              }
             />
 
             <CippFormCondition
@@ -681,6 +740,12 @@ export const CippWizardVacationActions = (props) => {
               name="enableForwarding"
               label="Enable Mail Forwarding"
               formControl={formControl}
+              disabled={!canEditMailboxes}
+              helperText={
+                canEditMailboxes
+                  ? undefined
+                  : 'Forwarding mail needs the Exchange mailbox read/write permission. Ask a CIPP admin to add it to your role.'
+              }
             />
 
             <CippFormCondition
