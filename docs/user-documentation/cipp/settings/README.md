@@ -4,7 +4,7 @@ description: View and amend the settings for your CIPP instance.
 
 # Application Settings
 
-The General tab of the application settings brings together the instance-wide controls for your CIPP deployment: version information, password generation, DNS resolution, domain analyser exclusions, mail providers, caching, backups, retention periods, JIT admin limits and approval, the default BEC containment actions, and baseline expiry limits. Each card operates independently and saves on its own, so there is no single submit action for the page.
+The General tab of the application settings brings together the instance-wide controls for your CIPP deployment: version information, password generation, DNS resolution, domain analyser exclusions, mail providers, caching, backups, retention periods, JIT admin limits and approval, the default BEC containment actions, baseline expiry limits, and baseline change approval. Each card operates independently and saves on its own, so there is no single submit action for the page.
 
 ## Version
 
@@ -195,6 +195,16 @@ Enter the values and select **Save**. Both accept 0 to 3650 days, and the defaul
 {% hint style="info" %}
 With a maximum set, the expiry field on the Baselines pages shows the limit in its label, and an expiry further away than the maximum is refused.
 {% endhint %}
+
+## Baseline Change Approval
+
+Requires a second approver for changes to every [baseline](../../tenant/baselines/template.md#staged-rollout), not just the ones that ask for it themselves.
+
+| Field                                          | Description                                                                                                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Require a second approver for every baseline   | Every baseline change is saved as a pending revision. Its pilot tenants run it straight away, and it reaches the other assigned tenants only after someone else with the **Baseline Approval** permission approves it. Off by default. |
+
+Turn the switch on or off and select **Save**.
 
 ## App Package Storage
 

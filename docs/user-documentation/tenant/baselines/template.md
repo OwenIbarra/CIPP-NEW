@@ -47,6 +47,27 @@ Importing the baseline again from its repository, for example to take an upstrea
 
 When a tenant is onboarded with the option to exclude it from All Tenants standards, it is placed in the **Excluded onboarded tenants** tenant group, and that group is added to **Excluded Tenants** on every baseline assigned to All Tenants. The group is managed by onboarding, so it cannot be edited or deleted from the tenant groups page. To bring a tenant back under your All Tenants baselines, remove it from the group on its [edit.md](../manage/edit.md "mention") page.
 
+## Staged Rollout
+
+A change to a baseline can run on a few pilot tenants first, while every other assigned tenant keeps the version that is already approved.
+
+| Field                     | Description                                                                                                                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pilot Tenants             | The tenants and tenant groups that run a pending revision before it is promoted. Only tenants that are also assigned to the baseline, and not excluded, take part.                                                         |
+| Require a second approver | Every change to this baseline is saved as a pending revision, and someone other than the person who made it has to approve it before it reaches every assigned tenant. Approving needs the **Baseline Approval** permission. |
+
+To pilot a change, edit the baseline, select **Save Baseline**, and turn on **Save as a pending revision**. When the baseline requires a second approver, or the **Baseline Change Approval** setting is on, every save becomes a pending revision without asking. A new baseline created while the setting is on runs nowhere until its first revision is approved.
+
+While a revision is pending, the editor opens it rather than the approved version, so further edits update the same proposal. A **Pending revision** card at the top of the page shows who proposed it and when, the pilot tenants running it, and every difference from the approved version, with the approved and pending values side by side.
+
+| Action                 | Description                                                                                                                                                                       |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Promote to all tenants | Makes the pending revision the approved one, for every assigned tenant. Offered when the baseline does not need a second approver.                                                |
+| Approve and promote    | The same, for a baseline that needs a second approver. Unavailable to the person who proposed the revision and to anyone without the **Baseline Approval** permission.           |
+| Discard                | Drops the pending revision. The pilot tenants go back to the approved version on their next run.                                                                                  |
+
+Changes to **Pilot Tenants** and **Require a second approver** made in a pending revision take effect only once it is promoted. Saving a baseline directly, without a pending revision, replaces the approved version and discards any pending revision. Proposing, promoting, approving and discarding are recorded in the logbook with the people involved.
+
 ## Alerting
 
 | Field                                          | Description                                                                                                                            |
