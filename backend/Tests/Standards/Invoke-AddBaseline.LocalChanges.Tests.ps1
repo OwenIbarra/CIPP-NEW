@@ -18,6 +18,7 @@ BeforeAll {
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/GitHub/Test-CIPPRepoSource.ps1')
     function ConvertTo-CIPPODataFilterValue { param($Value, $Type) "$Value" }
     function Get-CIPPAzDataTableEntity { param($Context, $Filter) }
+    function Remove-CIPPAzDataTableEntity { param([switch]$Force, $Context, $Entity) }
     function Write-LogMessage { param($headers, $API, $message, $Sev, $LogData) }
     # Untyped (unlike the real [bool] param) so $LocalChanges is $null when the caller
     # didn't pass -LocalChanges at all, distinguishing "not passed" from "passed $false".
@@ -25,6 +26,7 @@ BeforeAll {
     function Push-CIPPBaselineToRepo { param($GUID, $FullName, $Message) }
     function Get-CIPPBaseline { param($ID) }
     function Get-CIPPBaselineOutOfScopeAssignment { param($Assignments) }
+    function Get-CIPPBaselineApprovalPolicy { @{ requireApproval = $false } }
 
     . $FunctionPath
 

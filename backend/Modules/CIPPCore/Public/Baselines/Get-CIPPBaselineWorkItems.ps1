@@ -26,6 +26,8 @@ function Get-CIPPBaselineWorkItems {
           mutually opposing consent policies. Compare-only items never conflict here -
           detection reads don't fight.
         - Excluded tenants get nothing from that baseline.
+        - Pilot tenants (tenantStates[].pilot) take their stages from the baseline's pending
+          revision instead of the approved one, until it is promoted or discarded.
         Each item carries the configured variable values, action posture, inheritance tiers for
         the UI, and the baseline's alert destinations.
     .FUNCTIONALITY
@@ -117,7 +119,9 @@ function Get-CIPPBaselineWorkItems {
                 }
             }
             $StageNumber = 0
-            foreach ($Stage in ($Baseline.stages | Select-Object -First $State.currentStage)) {
+            # Pilot tenants run the baseline's pending revision; everyone else runs the approved one.
+            $TenantStages = if ($State.pilot -and $Baseline.pendingRevision) { $Baseline.pendingRevision.stages } else { $Baseline.stages }
+            foreach ($Stage in ($TenantStages | Select-Object -First $State.currentStage)) {
                 $StageNumber++
                 foreach ($Config in @($Stage.standardsConfig)) {
                     if (-not $Config) { continue }

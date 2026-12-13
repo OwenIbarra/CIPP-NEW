@@ -106,6 +106,9 @@ function Invoke-ExecMoveBaselineStandards {
         if ($OutOfScope.Count -gt 0) {
             return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::Forbidden; Body = @{ Results = "Your role can't change baseline $($Baseline.templateName), because it is assigned to tenants outside your access: $($OutOfScope -join ', ')." } })
         }
+        if ($Baseline.approvalRequired) {
+            return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = "$($Baseline.templateName) needs a second approver for every change. Make the change in the baseline editor, which saves it as a pending revision." } })
+        }
     }
 
     # Save-shaped copies of both baselines (the shape AddBaseline/New-CIPPBaseline take). sourceStage keeps tenant

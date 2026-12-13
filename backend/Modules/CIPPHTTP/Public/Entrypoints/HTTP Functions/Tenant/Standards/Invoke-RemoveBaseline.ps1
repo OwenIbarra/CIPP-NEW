@@ -5,7 +5,7 @@ function Invoke-RemoveBaseline {
     .ROLE
         Tenant.Baselines.ReadWrite
     .DESCRIPTION
-        Deletes a baseline with its rollout state, delta rows, and resolved rows - the
+        Deletes a baseline with its pending revision, rollout state, delta rows, and resolved rows - the
         alignment view reflects the removal immediately.
     #>
     [CmdletBinding()]
@@ -26,6 +26,10 @@ function Invoke-RemoveBaseline {
             return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::Forbidden; Body = @{ Results = "Your role can't remove $BaselineName, because it is assigned to tenants outside your access: $($OutOfScope -join ', ')." } })
         }
         Remove-CIPPAzDataTableEntity -Force @Table -Entity $Entity
+        $PendingRow = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'pending' and RowKey eq '$SafeID'"
+        if ($PendingRow) {
+            Remove-CIPPAzDataTableEntity -Force @Table -Entity $PendingRow
+        }
 
         # The exploded delta rows and rollout state for this baseline go with it.
         $DeltaTable = Get-CippTable -tablename 'Baselines'

@@ -22,6 +22,7 @@ BeforeAll {
     function Get-CIPPBaselineDefinition { param($Name) [pscustomobject]@{ name = $Name } }
     function New-CIPPBaseline { param($Baseline, $User, $LocalChanges) }
     function Test-CIPPRepoSource { param($Source) $false }
+    function Get-CIPPBaselineApprovalPolicy { [pscustomobject]@{ requireApproval = $false } }
     function Invoke-CIPPBaselineMigration { param($TemplateIds, $ReportOnly, $AddDetectStandards, $User, [switch]$Preview) @{ summary = @{} } }
 
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')

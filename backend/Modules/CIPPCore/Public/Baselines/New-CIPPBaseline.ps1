@@ -16,6 +16,8 @@ function New-CIPPBaseline {
         baseline keeps its provenance.
         Managed (Id, Version, Kind, RequestId) marks a baseline CyberDrain maintains and
         carries forward the same way.
+        Revision (ProposedBy, ApprovedBy, ApprovedAt) records who proposed and approved the
+        revision when a pending revision is promoted; a direct save clears it.
     .OUTPUTS
         @{ GUID = <baseline id>; DeltaCount = <delta rows written> }
     .FUNCTIONALITY
@@ -29,7 +31,8 @@ function New-CIPPBaseline {
         $SHA,
         $SourcePath,
         [bool]$LocalChanges,
-        $Managed
+        $Managed,
+        $Revision
     )
 
     if (-not $Baseline.templateName) {
@@ -72,6 +75,10 @@ function New-CIPPBaseline {
             $Value = if ($null -eq $_) { } elseif ($_ -is [string]) { $_ } else { "$($_.value)" }
             if ($Value) { $TenantLookup[$Value].customerId ?? $Value }
         })
+    $HasField = @{}
+    foreach ($Field in @('pilotTenants', 'requireApproval')) {
+        $HasField[$Field] = if ($Baseline -is [System.Collections.IDictionary]) { $Baseline.Contains($Field) } else { $null -ne $Baseline.PSObject.Properties[$Field] }
+    }
     $RolloutEntity = @{
         PartitionKey    = 'rollout'
         RowKey          = "$GUID"
@@ -80,6 +87,11 @@ function New-CIPPBaseline {
         assignedTo      = [string](ConvertTo-Json -Compress -Depth 10 -InputObject @($Baseline.assignedTenants))
         excludedTo      = [string](ConvertTo-Json -Compress -Depth 10 -InputObject @($Baseline.excludedTenants))
         excludedTenants = [string](ConvertTo-Json -Compress -Depth 10 -InputObject $ExcludedValues)
+        # Staged rollout: the tenants that run a pending revision before it is promoted, stored
+        # verbatim like assignedTo, and whether promoting needs a second user's approval. Callers
+        # that rebuild a baseline without them (imports, moves) keep the saved values.
+        pilotTenants    = $(if ($HasField['pilotTenants']) { [string](ConvertTo-Json -Compress -Depth 10 -InputObject @(@($Baseline.pilotTenants).Where({ $null -ne $_ }))) } else { "$($ExistingRollout.pilotTenants)" })
+        requireApproval = $(if ($HasField['requireApproval']) { [bool]$Baseline.requireApproval } else { [bool]$ExistingRollout.requireApproval })
         alertEmails     = "$($Baseline.alertEmails)"
         alertWebhookUrl = "$($Baseline.alertWebhookUrl)"
         # 'Disable Alerts': deviations are still detected and shown, but no email, webhook
@@ -96,6 +108,11 @@ function New-CIPPBaseline {
         Source          = "$($Source ?? $ExistingRollout.Source)"
         SHA             = "$($SHA ?? $ExistingRollout.SHA)"
         SourcePath      = "$($SourcePath ?? $ExistingRollout.SourcePath)"
+    }
+    if ($Revision) {
+        $RolloutEntity.proposedBy = "$($Revision.ProposedBy)"
+        $RolloutEntity.approvedBy = "$($Revision.ApprovedBy)"
+        $RolloutEntity.approvedAt = $Revision.ApprovedAt ?? $Now
     }
     # A brand-new baseline with no Source and no explicit flag gets no LocalChanges column at all.
     if ($null -ne $LocalChangesValue) {

@@ -329,14 +329,16 @@ function Get-CIPPBaselineAlignment {
 
             # Aligned % against the standards this baseline has rolled out so far ('No Data'
             # rows carry no signal, so no percentage until the engine resolves something).
-            $RolledOut = @(Get-CIPPBaselineStageStandards -Baseline $Baseline -Definitions $Definitions | Select-Object -First $State.currentStage | ForEach-Object { $_ })
+            # A pilot tenant runs the pending revision, so it is graded against that revision's stages.
+            $RevisionStages = if ($State.pilot -and $Baseline.pendingRevision) { @($Baseline.pendingRevision.stages) } else { @($Baseline.stages) }
+            $RolledOut = @(Get-CIPPBaselineStageStandards -Baseline ([PSCustomObject]@{ stages = $RevisionStages }) -Definitions $Definitions | Select-Object -First $State.currentStage | ForEach-Object { $_ })
             $RolledOutRows = @(@($Rows).Where({ $RolledOut -contains $_.standardName }))
             $RolledOutScores = & $ScoreRows $RolledOutRows
             $AlignedPercentage = if ($RolledOutScores.applicable -gt 0) { $RolledOutScores.alignedPercentage } else { $null }
 
             # Every standard rolled out to this tenant (current + previous stages) that the
             # engine has not resolved yet appears as a 'No Data' row.
-            $RolledOutStages = @($Baseline.stages | Select-Object -First $State.currentStage)
+            $RolledOutStages = @($RevisionStages | Select-Object -First $State.currentStage)
             # The engine runs a template configured in several stages once, from the latest stage, so
             # earlier copies never get a result. Same identity rule as Get-CIPPBaselineWorkItems.
             $IdentityOf = {
@@ -592,12 +594,17 @@ function Get-CIPPBaselineAlignment {
         if ($BaselineId) {
             $FilterBaseline = Get-CIPPBaseline -ID $BaselineId | Select-Object -First 1
             if (-not $FilterBaseline) { throw [System.Management.Automation.ItemNotFoundException]::new("Baseline '$BaselineId' was not found.") }
-            $StageKeys = @(Get-CIPPBaselineStageStandards -Baseline $FilterBaseline -Definitions $Definitions)
-            if ($Stage -and ($Stage -lt 1 -or $Stage -gt $StageKeys.Count)) { throw [System.ArgumentException]::new("Baseline '$($FilterBaseline.templateName)' has no stage $Stage.") }
+            $ApprovedStageKeys = @(Get-CIPPBaselineStageStandards -Baseline $FilterBaseline -Definitions $Definitions)
+            if ($Stage -and ($Stage -lt 1 -or $Stage -gt $ApprovedStageKeys.Count)) { throw [System.ArgumentException]::new("Baseline '$($FilterBaseline.templateName)' has no stage $Stage.") }
             # Tenant -> instance keys this baseline has rolled out to it.
+            # Plain assignments, not if-expressions: those would unroll a one-stage list into its keys.
+            $PilotStageKeys = $null
+            if ($FilterBaseline.pendingRevision) { $PilotStageKeys = @(Get-CIPPBaselineStageStandards -Baseline $FilterBaseline.pendingRevision -Definitions $Definitions) }
             $Allowed = @{}
             foreach ($State in @($FilterBaseline.tenantStates)) {
                 if ($FilterBaseline.excludedTenants -contains $State.tenantFilter) { continue }
+                $StageKeys = $ApprovedStageKeys
+                if ($State.pilot -and $null -ne $PilotStageKeys) { $StageKeys = $PilotStageKeys }
                 $Keys = if ($Stage) {
                     if ($State.currentStage -ge $Stage) { $StageKeys[$Stage - 1] }
                 } else {

@@ -12,11 +12,13 @@ BeforeAll {
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/GitHub/Test-CIPPRepoSource.ps1')
     function ConvertTo-CIPPODataFilterValue { param($Value, $Type) "$Value" }
     function Get-CIPPAzDataTableEntity { param($Context, $Filter) }
+    function Remove-CIPPAzDataTableEntity { param([switch]$Force, $Context, $Entity) }
     function Write-LogMessage { param($headers, $API, $message, $Sev, $LogData) }
     function New-CIPPBaseline { param($Baseline, $User, $Source, $SHA, $SourcePath, $LocalChanges) }
     function Push-CIPPBaselineToRepo { param($GUID, $FullName, $Message) }
     function Get-CIPPBaseline { param($ID) }
     function Get-CIPPBaselineOutOfScopeAssignment { param($Assignments) }
+    function Get-CIPPBaselineApprovalPolicy { @{ requireApproval = $false } }
     function Complete-CIPPManagedBaselineRequest { param($RequestId, $Baseline, $Version, $User) }
     . (Join-Path $BackendRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/Tenant/Standards/Invoke-AddBaseline.ps1')
 

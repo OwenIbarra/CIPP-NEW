@@ -35,6 +35,15 @@ function Get-CIPPBaseline {
     $RepoTable = Get-CippTable -tablename 'CommunityRepos'
     $Repos = @(Get-CIPPAzDataTableEntity @RepoTable -Filter "PartitionKey eq 'CommunityRepos'")
 
+    # A baseline's pending revision (at most one) lives beside its rollout row.
+    $PendingFilter = if ($ID) { "PartitionKey eq 'pending' and RowKey eq '$SafeID'" } else { "PartitionKey eq 'pending'" }
+    $PendingRows = @{}
+    foreach ($PendingRow in @(Get-CIPPAzDataTableEntity @RolloutTable -Filter $PendingFilter)) {
+        if ($PendingRow) { $PendingRows["$($PendingRow.RowKey)"] = $PendingRow }
+    }
+    $GlobalApproval = $false
+    try { $GlobalApproval = (Get-CIPPBaselineApprovalPolicy).requireApproval } catch { Write-Information "Get-CIPPBaseline: approval policy lookup failed: $($_.Exception.Message)" }
+
     $DeltaTable = Get-CippTable -tablename 'Baselines'
     $StateTable = Get-CippTable -tablename 'BaselineRolloutState'
 
@@ -143,6 +152,41 @@ function Get-CIPPBaseline {
         [PSCustomObject]@{ Configs = @((& $NewConfig $Delta.standardName $Variables)); FannedOut = $false }
     }
 
+    # Stage definitions + delta-shaped rows -> the stages with their standards. Shared by the
+    # approved revision (live delta rows) and a pending revision (rows built from its payload).
+    $BuildStages = {
+        param($StageDefinitions, $Deltas)
+        $StageNumber = 0
+        $Built = foreach ($StageDefinition in $StageDefinitions) {
+            $StageNumber++
+            $CurrentNumber = $StageNumber
+            # One delta exists per scope; a stage's standards are the unique instance keys.
+            $StageDeltas = @($Deltas | Where-Object { [int]$_.stage -eq $CurrentNumber } | Sort-Object -Property standardName -Unique)
+
+            $Expansions = @($StageDeltas | ForEach-Object { & $ExpandDeltaConfigs $_ })
+            $StageConfigs = [System.Collections.Generic.List[object]]::new()
+            $SeenInstances = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($Expansion in @($Expansions.Where({ -not $_.FannedOut })) + @($Expansions.Where({ $_.FannedOut }))) {
+                foreach ($Config in $Expansion.Configs) {
+                    if ($SeenInstances.Add("$($Config.instance)")) { $StageConfigs.Add($Config) }
+                }
+            }
+            [PSCustomObject]@{
+                name            = $StageDefinition.name
+                logic           = $StageDefinition.logic
+                conditions      = @(@($StageDefinition.conditions).Where({ $_.type }))
+                conditionGroups = @(foreach ($Group in @($StageDefinition.conditionGroups)) {
+                        $GroupConditions = @(@($Group.conditions).Where({ $_.type }))
+                        if ($GroupConditions.Count -gt 0) { [PSCustomObject]@{ logic = $Group.logic ?? 'and'; conditions = $GroupConditions } }
+                    })
+                # Enumerated explicitly: member access on an empty array yields a lone $null.
+                standards       = @($StageConfigs | ForEach-Object { $_.instance })
+                standardsConfig = @($StageConfigs)
+            }
+        }
+        , @($Built)
+    }
+
     # Tenant + group context for assignment expansion and display names.
     $AllTenants = @()
     try { $AllTenants = @(Get-Tenants) } catch { Write-Information "Get-CIPPBaseline: tenant list lookup failed: $($_.Exception.Message)" }
@@ -173,36 +217,7 @@ function Get-CIPPBaseline {
             # The standards per stage come from the delta rows for this baseline.
             $SafeGuid = ConvertTo-CIPPODataFilterValue -Value $GUID
             $Deltas = @(Get-CIPPAzDataTableEntity @DeltaTable -Filter "PartitionKey eq 'standardItem' and templateId eq '$SafeGuid'")
-
-            $StageNumber = 0
-            $Stages = foreach ($StageDefinition in $StageDefinitions) {
-                $StageNumber++
-                $CurrentNumber = $StageNumber
-                # One delta exists per scope; a stage's standards are the unique instance keys.
-                $StageDeltas = @($Deltas | Where-Object { [int]$_.stage -eq $CurrentNumber } | Sort-Object -Property standardName -Unique)
-
-                $Expansions = @($StageDeltas | ForEach-Object { & $ExpandDeltaConfigs $_ })
-                $StageConfigs = [System.Collections.Generic.List[object]]::new()
-                $SeenInstances = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-                foreach ($Expansion in @($Expansions.Where({ -not $_.FannedOut })) + @($Expansions.Where({ $_.FannedOut }))) {
-                    foreach ($Config in $Expansion.Configs) {
-                        if ($SeenInstances.Add("$($Config.instance)")) { $StageConfigs.Add($Config) }
-                    }
-                }
-                [PSCustomObject]@{
-                    name            = $StageDefinition.name
-                    logic           = $StageDefinition.logic
-                    conditions      = @(@($StageDefinition.conditions).Where({ $_.type }))
-                    conditionGroups = @(foreach ($Group in @($StageDefinition.conditionGroups)) {
-                            $GroupConditions = @(@($Group.conditions).Where({ $_.type }))
-                            if ($GroupConditions.Count -gt 0) { [PSCustomObject]@{ logic = $Group.logic ?? 'and'; conditions = $GroupConditions } }
-                        })
-                    # Enumerated explicitly: member access on an empty array yields a lone $null.
-                    standards       = @($StageConfigs | ForEach-Object { $_.instance })
-                    standardsConfig = @($StageConfigs)
-                }
-            }
-            $Stages = @($Stages)
+            $Stages = & $BuildStages $StageDefinitions $Deltas
 
             # Assignment derives from the delta scopes: unique (scope, scopeId) pairs.
             # scopeId is the stable key (group ID / tenant domain); scopeName is for display.
@@ -227,7 +242,9 @@ function Get-CIPPBaseline {
             try { if ($RolloutRow.assignedTo) { $AssignedTo = @($RolloutRow.assignedTo | ConvertFrom-Json -ErrorAction Stop) } } catch { }
             $ExcludedTo = @()
             try { if ($RolloutRow.excludedTo) { $ExcludedTo = @($RolloutRow.excludedTo | ConvertFrom-Json -ErrorAction Stop) } } catch { }
-            foreach ($Option in @($AssignedTo) + @($ExcludedTo)) {
+            $PilotTo = @()
+            try { if ($RolloutRow.pilotTenants) { $PilotTo = @(@($RolloutRow.pilotTenants | ConvertFrom-Json -ErrorAction Stop).Where({ $null -ne $_ })) } } catch { }
+            foreach ($Option in @($AssignedTo) + @($ExcludedTo) + @($PilotTo)) {
                 $Tenant = $TenantLookup["$($Option.value)"]
                 if ($Tenant -and $Option.value -ne $Tenant.defaultDomainName) {
                     $Option.value = $Tenant.defaultDomainName
@@ -310,6 +327,7 @@ function Get-CIPPBaseline {
                     estimatedAdvanceAt = $EstimatedAdvanceAt
                     groupBlocked       = $GroupBlocked
                     manualAdvance      = $ManualAdvance
+                    pilot              = $null -ne $PendingRevision -and $PilotDomains -contains $TenantDomain
                 }
             }
 
@@ -331,6 +349,67 @@ function Get-CIPPBaseline {
                 }
             }
             $AssignedDomains = @($AssignedDomains | Where-Object { $_ -and $_ -ne 'Exported Template' -and $ExpandedExcludedTenants -notcontains $_ } | Select-Object -Unique)
+
+            # Pilot tenants run the pending revision. The set comes from the approved revision, so a
+            # proposal can never pick who runs it, and only assigned, non-excluded tenants count.
+            $PilotDomains = @(@(foreach ($Option in $PilotTo) {
+                        $Value = if ($Option -is [string]) { $Option } else { "$($Option.value)" }
+                        if ($Value -eq 'AllTenants') { $AssignedDomains; continue }
+                        $Group = $Groups.Where({ $_.Id -eq $Value }, 'First')[0]
+                        if ($Group) { $Group.Members.defaultDomainName } else { $TenantLookup[$Value].defaultDomainName ?? $Value }
+                    }).Where({ $_ -and $AssignedDomains -contains $_ }) | Select-Object -Unique)
+
+            $PendingRevision = $null
+            $PendingRow = $PendingRows["$GUID"]
+            if ($PendingRow) {
+                try {
+                    $Payload = $PendingRow.Payload | ConvertFrom-Json -Depth 100 -ErrorAction Stop
+                    # Delta-shaped rows built exactly as New-CIPPBaseline would write them on promotion.
+                    $PendingDeltas = [System.Collections.Generic.List[object]]::new()
+                    $PendingStageNumber = 0
+                    foreach ($PendingStage in @($Payload.stages)) {
+                        $PendingStageNumber++
+                        foreach ($Config in @($PendingStage.standards)) {
+                            if (-not $Config) { continue }
+                            $IsName = $Config -is [string]
+                            $PendingDeltas.Add([PSCustomObject]@{
+                                    standardName     = $(if ($IsName) { $Config } else { "$($Config.instance ?? $Config.standard)" })
+                                    stage            = $PendingStageNumber
+                                    expectedValue    = [string](ConvertTo-Json -Compress -Depth 100 -InputObject $(if ($IsName) { [PSCustomObject]@{} } else { $Config.variables ?? [PSCustomObject]@{} }))
+                                    remediateEnabled = [bool]$(if ($IsName) { $false } else { $Config.remediateEnabled ?? $false })
+                                    alertEnabled     = [bool]$(if ($IsName) { $true } else { $Config.alertEnabled ?? $true })
+                                    alertOnRemediate = [bool]$(if ($IsName) { $false } else { $Config.alertOnRemediate ?? $false })
+                                })
+                        }
+                    }
+                    $PendingStages = & $BuildStages @($Payload.stages) @($PendingDeltas)
+                    $ProposedAt = [int64]($PendingRow.proposedAt ?? 0)
+                    $PendingRevision = [PSCustomObject]@{
+                        proposedBy       = $PendingRow.proposedBy
+                        proposedAt       = $ProposedAt
+                        # The approved revision changed after this was proposed: promoting replaces that change.
+                        stale            = [int64]($PendingRow.basedOnUpdatedAt ?? 0) -ne [int64]($(if ($RolloutRow.updatedAt -is [System.DateTimeOffset]) { $RolloutRow.updatedAt.ToUnixTimeSeconds() } else { $RolloutRow.updatedAt }) ?? 0)
+                        pilotTenants     = $PilotDomains
+                        stages           = $PendingStages
+                        # Baseline-shaped, so the editor can load it and the diff can compare it with the approved revision.
+                        template         = [PSCustomObject]@{
+                            templateName         = $Payload.templateName
+                            description          = $Payload.description
+                            assignments          = @(@($Payload.assignedTenants).Where({ $null -ne $_ }))
+                            exclusions           = @(@($Payload.excludedTenants).Where({ $null -ne $_ }))
+                            pilotTenants         = @(@($Payload.pilotTenants).Where({ $null -ne $_ }))
+                            requireApproval      = [bool]$Payload.requireApproval
+                            alertEmails          = $Payload.alertEmails
+                            alertWebhookUrl      = $Payload.alertWebhookUrl
+                            disableAlerts        = [bool]$Payload.disableAlerts
+                            disableScheduledRuns = [bool]$Payload.disableScheduledRuns
+                            stages               = $PendingStages
+                        }
+                    }
+                } catch {
+                    Write-LogMessage -API 'Baselines' -message "Ignored the pending revision of baseline $GUID ($($RolloutRow.templateName)) - failed to read it: $($_.Exception.Message)" -Sev 'Warning'
+                }
+            }
 
             # customerId-keyed rows first: they win over a row an older save keyed by domain.
             foreach ($State in @($StateRows | Sort-Object -Property { $TenantLookup["$($_.RowKey)"].customerId -ne "$($_.RowKey)" })) {
@@ -396,6 +475,14 @@ function Get-CIPPBaseline {
                 remediationPosture = $RemediationPosture
                 updatedAt          = $(if ($RolloutRow.updatedAt -is [System.DateTimeOffset]) { $RolloutRow.updatedAt.ToUnixTimeSeconds() } else { $RolloutRow.updatedAt })
                 updatedBy          = $RolloutRow.updatedBy
+                pilotTenants       = @($PilotTo)
+                requireApproval    = [bool]$RolloutRow.requireApproval
+                approvalRequired   = [bool]$RolloutRow.requireApproval -or [bool]$GlobalApproval
+                proposedBy         = $RolloutRow.proposedBy
+                approvedBy         = $RolloutRow.approvedBy
+                approvedAt         = $RolloutRow.approvedAt
+                pendingRevision    = $PendingRevision
+                revisionStatus     = $(if (-not $PendingRevision) { 'No pending changes' } elseif ([bool]$RolloutRow.requireApproval -or [bool]$GlobalApproval) { 'Awaiting approval' } else { 'Piloting' })
                 occupancy          = @($Occupancy)
                 tenantStates       = @($TenantStates | Sort-Object -Property @{Expression = 'currentStage'; Descending = $true }, tenantName)
             }

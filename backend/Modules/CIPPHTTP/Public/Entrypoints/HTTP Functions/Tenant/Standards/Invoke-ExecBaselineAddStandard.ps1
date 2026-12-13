@@ -41,6 +41,9 @@ function Invoke-ExecBaselineAddStandard {
         if ($OutOfScope.Count -gt 0) {
             return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::Forbidden; Body = @{ Results = "Your role can't change this baseline, because it is assigned to tenants outside your access: $($OutOfScope -join ', ')." } })
         }
+        if ($Baseline.approvalRequired) {
+            return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = "$($Baseline.templateName) needs a second approver for every change. Add the standard in the baseline editor, which saves it as a pending revision." } })
+        }
         $User = ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Request.Headers.'x-ms-client-principal')) | ConvertFrom-Json).userDetails
 
         $Variables = [PSCustomObject]@{}

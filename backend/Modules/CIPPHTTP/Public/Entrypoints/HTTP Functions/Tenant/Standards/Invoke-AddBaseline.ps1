@@ -12,6 +12,9 @@ function Invoke-AddBaseline {
         Baselines are reconstructed from those rows on read. The actual write lives in
         New-CIPPBaseline, shared with the community-repo import. With managedRequestId the
         save creates the baseline CyberDrain delivered for that custom request.
+        With saveAsPending, or whenever the baseline requires a second approver, the change is
+        stored as a pending revision: pilot tenants run it, everyone else keeps the approved
+        revision until it is promoted.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -36,7 +39,9 @@ function Invoke-AddBaseline {
         # the request it came from and the version the editor loaded. Not stored on the baseline.
         $ManagedRequestId = "$($Request.Body.managedRequestId)"
         $ManagedVersion = "$($Request.Body.managedVersion)"
-        foreach ($Name in @('managedRequestId', 'managedVersion')) {
+        # Optional. Save the change as a pending revision that runs on the pilot tenants only, until it is promoted.
+        $SaveAsPending = [bool]$Request.Body.saveAsPending
+        foreach ($Name in @('managedRequestId', 'managedVersion', 'saveAsPending')) {
             if ($Request.Body.PSObject.Properties.Name -contains $Name) { $Request.Body.PSObject.Properties.Remove($Name) }
         }
 
@@ -53,11 +58,48 @@ function Invoke-AddBaseline {
         # flag it now. When a GitHub block is sent, leave the flag alone here; it is cleared
         # after the push succeeds below, so a failed push leaves it true.
         $ExistingHasSource = $false
+        $ExistingRollout = $null
+        $RolloutTable = Get-CIPPTable -TableName BaselineRollouts
         if ($Request.Body.GUID) {
-            $RolloutTable = Get-CIPPTable -TableName BaselineRollouts
             $SafeGuid = ConvertTo-CIPPODataFilterValue -Value $Request.Body.GUID
             $ExistingRollout = Get-CIPPAzDataTableEntity @RolloutTable -Filter "PartitionKey eq 'rollout' and RowKey eq '$SafeGuid'" | Select-Object -First 1
             $ExistingHasSource = Test-CIPPRepoSource -Source $ExistingRollout.Source
+        }
+
+        $GlobalApproval = (Get-CIPPBaselineApprovalPolicy).requireApproval
+        $Now = [int64]([datetimeoffset]::UtcNow.ToUnixTimeSeconds())
+        $ExistingUpdatedAt = if ($ExistingRollout.updatedAt -is [System.DateTimeOffset]) { $ExistingRollout.updatedAt.ToUnixTimeSeconds() } else { [int64]($ExistingRollout.updatedAt ?? 0) }
+        # An existing baseline that requires approval only changes through a pending revision. A new
+        # baseline under the global rule is created with no standards, so it runs nowhere until approved.
+        $ApprovalRequired = [bool]$GlobalApproval -or [bool]$ExistingRollout.requireApproval
+        $Pending = ($ExistingRollout -and ($SaveAsPending -or $ApprovalRequired)) -or (-not $ExistingRollout -and $GlobalApproval -and -not $ManagedRequestId)
+
+        if ($Pending) {
+            if (-not $ExistingRollout) {
+                $Request.Body | Add-Member -NotePropertyName GUID -NotePropertyValue (New-Guid).Guid -Force
+                $Placeholder = $Request.Body | ConvertTo-Json -Depth 100 | ConvertFrom-Json -Depth 100
+                foreach ($Stage in @($Placeholder.stages)) { $Stage.standards = @() }
+                $Placeholder | Add-Member -NotePropertyName pilotTenants -NotePropertyValue @() -Force
+                $null = New-CIPPBaseline -Baseline $Placeholder -User $User
+                $ExistingUpdatedAt = $Now
+            }
+            if ($Request.Body.PSObject.Properties.Name -contains 'GitHub') { $Request.Body.PSObject.Properties.Remove('GitHub') }
+            $GitHubPush = $null
+            Add-CIPPAzDataTableEntity @RolloutTable -Force -Entity @{
+                PartitionKey     = 'pending'
+                RowKey           = "$($Request.Body.GUID)"
+                Payload          = [string](ConvertTo-Json -Compress -Depth 100 -InputObject $Request.Body)
+                proposedBy       = "$User"
+                proposedAt       = $Now
+                basedOnUpdatedAt = $ExistingUpdatedAt
+            }
+            $Saved = @{ GUID = "$($Request.Body.GUID)"; DeltaCount = 0 }
+            $Gate = if ($ApprovalRequired -or -not $ExistingRollout) { 'It needs approval from a second user before it reaches every assigned tenant.' } else { 'Promote it to reach every assigned tenant.' }
+            Write-LogMessage -headers $Request.Headers -API $APIName -tenant 'Global' -message "Proposed a pending revision of baseline $($Request.Body.templateName) ($($Saved.GUID)). Pilot tenants run it until it is promoted. $Gate" -Sev 'Info'
+            return ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::OK
+                    Body       = [pscustomobject]@{ Results = "Saved as a pending revision. $Gate"; Metadata = @{ id = $Saved.GUID; deltas = 0; pending = $true } }
+                })
         }
 
         if ($ManagedRequestId -and -not $Request.Body.GUID) {
@@ -69,6 +111,14 @@ function Invoke-AddBaseline {
         }
 
         Write-LogMessage -headers $Request.Headers -API $APIName -message "Baseline $($Request.Body.templateName) ($($Saved.GUID)) saved; $($Saved.DeltaCount) delta rows written." -Sev 'Info'
+
+        # A direct save replaces the approved revision, so a pending revision built on the old one goes.
+        $SafeSaved = ConvertTo-CIPPODataFilterValue -Value "$($Saved.GUID)"
+        $StalePending = Get-CIPPAzDataTableEntity @RolloutTable -Filter "PartitionKey eq 'pending' and RowKey eq '$SafeSaved'"
+        if ($StalePending) {
+            Remove-CIPPAzDataTableEntity -Force @RolloutTable -Entity $StalePending
+            Write-LogMessage -headers $Request.Headers -API $APIName -tenant 'Global' -message "Discarded the pending revision of baseline $($Request.Body.templateName) ($($Saved.GUID)) proposed by $($StalePending.proposedBy), because $User saved the baseline directly." -Sev 'Info'
+        }
 
         $ResultsMessage = 'Successfully saved the baseline'
         if ($GitHubPush.FullName) {
