@@ -186,6 +186,7 @@ function Invoke-ExecMoveBaselineStandards {
                 remediateEnabled = [bool]$Config.remediateEnabled
                 alertEnabled     = [bool]$Config.alertEnabled
                 alertOnRemediate = [bool]$Config.alertOnRemediate
+                alertTitle       = "$($Config.alertTitle)"
             })
     }
 

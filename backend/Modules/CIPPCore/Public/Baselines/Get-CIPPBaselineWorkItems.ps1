@@ -173,6 +173,7 @@ function Get-CIPPBaselineWorkItems {
                             AlertEmails          = $Baseline.alertEmails
                             AlertWebhookUrl      = $Baseline.alertWebhookUrl
                             AlertChannels        = @($Baseline.alertChannels)
+                            AlertTitle           = "$($Config.alertTitle)"
        
                             DisableScheduledRuns = [bool]$Baseline.disableScheduledRuns
                             Tiers                = @([PSCustomObject]@{
@@ -207,6 +208,7 @@ function Get-CIPPBaselineWorkItems {
                             $Keep.Item.RemediateEnabled = [bool]($Keep.Item.RemediateEnabled -or $Fold.Item.RemediateEnabled)
                             $Keep.Item.AlertEnabled = [bool]($Keep.Item.AlertEnabled -or $Fold.Item.AlertEnabled)
                             $Keep.Item.AlertOnRemediate = [bool]($Keep.Item.AlertOnRemediate -or $Fold.Item.AlertOnRemediate)
+                            if (-not $Keep.Item.AlertTitle) { $Keep.Item.AlertTitle = $Fold.Item.AlertTitle }
                             $Keep.Item.SourceTemplate = @(@($Keep.Item.SourceTemplate -split ', ') + @($Fold.Item.SourceTemplate -split ', ') | Where-Object { $_ } | Select-Object -Unique) -join ', '
                             $Keep.Item.SourceTemplateIds = @(@($Keep.Item.SourceTemplateIds) + @($Fold.Item.SourceTemplateIds) | Select-Object -Unique)
                             $Keep.Item.Tiers = @(@(@($Keep.Item.Tiers) + @($Fold.Item.Tiers)).Where({ $_ }))
@@ -283,6 +285,7 @@ function Get-CIPPBaselineWorkItems {
                     AlertEmails      = $Winning.Item.AlertEmails ?? ''
                     AlertWebhookUrl  = $Winning.Item.AlertWebhookUrl ?? ''
                     AlertChannels    = @($Winning.Item.AlertChannels)
+                    AlertTitle       = "$($Winning.Item.AlertTitle)"
                     Tiers            = @($Tiers)
                 }
             })

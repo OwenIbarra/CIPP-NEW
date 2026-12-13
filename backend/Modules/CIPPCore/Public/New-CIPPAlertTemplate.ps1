@@ -47,10 +47,11 @@ function New-CIPPAlertTemplate {
         $ConflictAlerts = @($Alerts | Where-Object { $_.Event -eq 'Conflict' })
 
         $Title = if ($Alerts.Count -eq 1) {
+            $CustomTitle = "$($Alerts[0].AlertTitle)".Trim()
             switch ($Alerts[0].Event) {
-                'Remediated' { "$($Tenant) - Baseline: fixed automatically - $($Alerts[0].Label)" }
-                'Conflict' { "$($Tenant) - Baseline conflict: $($Alerts[0].Label)" }
-                default { "$($Tenant) - Baseline change detected: $($Alerts[0].Label)" }
+                'Remediated' { "$($Tenant) - Baseline: fixed automatically - $(if ($CustomTitle) { $CustomTitle } else { $Alerts[0].Label })" }
+                'Conflict' { "$($Tenant) - Baseline conflict: $(if ($CustomTitle) { $CustomTitle } else { $Alerts[0].Label })" }
+                default { if ($CustomTitle) { "$($Tenant) - $CustomTitle" } else { "$($Tenant) - Baseline change detected: $($Alerts[0].Label)" } }
             }
         } else {
             $TitleParts = [System.Collections.Generic.List[string]]::new()
@@ -71,9 +72,10 @@ function New-CIPPAlertTemplate {
             'Conflict'   = '<strong style="color:#b54708">Conflict</strong>'
         }
         $SummaryRows = foreach ($Alert in $Alerts) {
-            $BaselineNote = "$($Alert.Baseline)$(if ($Alert.Stage) { " · stage $($Alert.Stage)" })"
+            $CustomTitle = "$($Alert.AlertTitle)".Trim()
+            $BaselineNote = "$(if ($CustomTitle) { "$($Alert.Label) · " })$($Alert.Baseline)$(if ($Alert.Stage) { " · stage $($Alert.Stage)" })"
             '<tr><td><strong>{0}</strong><br /><span style="{1}">{2}</span></td><td>{3}</td></tr>' -f `
-                (& $Encode $Alert.Label), $MutedStyle, (& $Encode $BaselineNote), ($StatusCell[[string]$Alert.Event] ?? (& $Encode $Alert.Event))
+                (& $Encode $(if ($CustomTitle) { $CustomTitle } else { $Alert.Label })), $MutedStyle, (& $Encode $BaselineNote), ($StatusCell[[string]$Alert.Event] ?? (& $Encode $Alert.Event))
         }
         $SummaryHTML = '<table class="table-modern"><tr><th>Standard</th><th>Status</th></tr>{0}</table>' -f (-join $SummaryRows)
         $FormatDiffValue = {
@@ -94,7 +96,7 @@ function New-CIPPAlertTemplate {
                 "<p>...and $($DetailAlerts.Count - $DetailShown) more - the alignment page shows every difference.</p>"
                 break
             }
-            "<h3 style=`"margin-bottom:2px`">$(& $Encode $Alert.Label)</h3>"
+            "<h3 style=`"margin-bottom:2px`">$(& $Encode $(if ("$($Alert.AlertTitle)".Trim()) { "$($Alert.AlertTitle)".Trim() } else { $Alert.Label }))</h3>"
             if (![string]::IsNullOrWhiteSpace($Alert.Description)) {
                 "<p style=`"$MutedStyle;margin:2px 0 8px 0`">$(& $Encode $Alert.Description)</p>"
             }

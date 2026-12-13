@@ -172,6 +172,7 @@ function New-CIPPBaseline {
                     remediateEnabled = [bool]$(if ($Config -is [string]) { $false } else { $Config.remediateEnabled ?? $false })
                     alertEnabled     = [bool]$(if ($Config -is [string]) { $true } else { $Config.alertEnabled ?? $true })
                     alertOnRemediate = [bool]$(if ($Config -is [string]) { $false } else { $Config.alertOnRemediate ?? $false })
+                    alertTitle       = $(if ($Config -is [string]) { '' } else { "$($Config.alertTitle)".Trim() })
                     rolloutId        = "$RolloutId"
                     updatedBy        = "$User"
                     updatedAt        = $Now

@@ -139,4 +139,24 @@ Describe 'Send-CIPPBaselineAlertDigest routing (issue #1488)' {
         Should -Invoke Send-CIPPAlert -Times 0 -Exactly -ParameterFilter { $Type -eq 'webhook' }
     }
 
+    It 'gives an item with a custom title its own alert and keeps the rest together' {
+        $Queued = @(
+            (& $NewRow 'A' @{})
+            (& $NewRow 'B' @{})
+            (& $NewRow 'C' @{ AlertTitle = 'Enterprise apps not used in 365 days' })
+        )
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke New-CIPPAlertTemplate -Times 1 -Exactly -ParameterFilter { $Format -eq 'html' -and @($Data).Count -eq 2 }
+        Should -Invoke New-CIPPAlertTemplate -Times 1 -Exactly -ParameterFilter { $Format -eq 'html' -and @($Data).Count -eq 1 -and $Data[0].AlertTitle -eq 'Enterprise apps not used in 365 days' }
+    }
+
+    It 'puts the custom title in the webhook payload' {
+        $Queued = @(& $NewRow 'A' @{ AlertTitle = 'Custom' })
+
+        Send-CIPPBaselineAlertDigest
+
+        Should -Invoke Send-CIPPAlert -Times 1 -Exactly -ParameterFilter { $Type -eq 'webhook' -and ($JSONContent | ConvertFrom-Json).Standards[0].AlertTitle -eq 'Custom' }
+    }
 }

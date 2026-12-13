@@ -44,8 +44,9 @@ function Send-CIPPBaselineAlertDigest {
                 ForEach-Object { $_.Group[0] })
 
             # A baseline with its own destinations or channels ships separately from the
-            # default channels, so one digest per destination set.
-            foreach ($DestinationGroup in ($Rows | Group-Object -Property { '{0}|{1}|{2}' -f $_.AlertEmails, $_.AlertWebhookUrl, $_.AlertChannels })) {
+            # default channels, and an item with a custom title gets its own alert so the
+            # title reaches the ticket and subject line instead of a combined summary.
+            foreach ($DestinationGroup in ($Rows | Group-Object -Property { '{0}|{1}|{2}|{3}' -f $_.AlertEmails, $_.AlertWebhookUrl, $_.AlertChannels, "$($_.AlertTitle)".Trim() })) {
                 $GroupRows = @($DestinationGroup.Group)
                 $AlertEmails = "$($GroupRows[0].AlertEmails)"
                 $AlertWebhookUrl = "$($GroupRows[0].AlertWebhookUrl)"
@@ -69,6 +70,7 @@ function Send-CIPPBaselineAlertDigest {
                             Event        = $_.Event
                             Standard     = $_.Standard
                             Label        = $_.Label
+                            AlertTitle   = "$($_.AlertTitle)"
                             Description  = $_.Description
                             Category     = $_.Category
                             Baseline     = $_.Baseline
@@ -92,7 +94,7 @@ function Send-CIPPBaselineAlertDigest {
                         DriftCount      = @($Alerts.Where({ $_.Event -eq 'Drift' })).Count
                         RemediatedCount = @($Alerts.Where({ $_.Event -eq 'Remediated' })).Count
                         ConflictCount   = @($Alerts.Where({ $_.Event -eq 'Conflict' })).Count
-                        Standards       = @($Alerts | Select-Object Event, Standard, Label, Category, Baseline, Stage, Differences, ConflictWith, RunId)
+                        Standards       = @($Alerts | Select-Object Event, Standard, Label, AlertTitle, Category, Baseline, Stage, Differences, ConflictWith, RunId)
                     } | ConvertTo-Json -Depth 10 -Compress
                     $null = Send-CIPPAlert -Type 'webhook' -Title $Title -JSONContent $WebhookData -TenantFilter $TenantFilter -altWebhook $AlertWebhookUrl `
                         -APIName 'Baselines' -SchemaSource 'Baseline Alert' -InvokingCommand 'Invoke-CIPPBaselineStandard' `

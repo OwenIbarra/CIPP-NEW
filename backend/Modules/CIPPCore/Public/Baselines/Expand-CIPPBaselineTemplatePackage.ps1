@@ -75,6 +75,7 @@ function Expand-CIPPBaselineTemplatePackage {
             remediateEnabled = [bool]$Config.remediateEnabled
             alertEnabled     = [bool]$Config.alertEnabled
             alertOnRemediate = [bool]$Config.alertOnRemediate
+            alertTitle       = "$($Config.alertTitle)"
             fromPackage      = $PackageName
         }
     }

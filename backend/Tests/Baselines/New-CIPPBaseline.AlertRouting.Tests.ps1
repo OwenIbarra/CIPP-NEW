@@ -1,5 +1,5 @@
 # Alert channels are stored on the rollout row as a clean comma list (blank keeps the original
-# routing).
+# routing), and each standard's custom alert title is stored on its delta rows.
 
 BeforeAll {
     $BackendRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
@@ -27,7 +27,7 @@ BeforeAll {
     }
 }
 
-Describe 'New-CIPPBaseline alert routing' {
+Describe 'New-CIPPBaseline alert routing and titles' {
     BeforeEach {
         $script:Written = [System.Collections.Generic.List[object]]::new()
         Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { @() }
@@ -52,4 +52,9 @@ Describe 'New-CIPPBaseline alert routing' {
         $script:Written.Where({ $_.PartitionKey -eq 'rollout' })[0].alertChannels | Should -Be 'psa,email'
     }
 
+    It 'stores the trimmed alert title on the standard delta row' {
+        $null = New-CIPPBaseline -Baseline (Get-Payload $null '  Enterprise apps not used in 365 days ') -User 'tester'
+
+        $script:Written.Where({ $_.PartitionKey -eq 'standardItem' })[0].alertTitle | Should -Be 'Enterprise apps not used in 365 days'
+    }
 }

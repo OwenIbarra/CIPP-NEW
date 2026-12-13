@@ -96,6 +96,7 @@ function Export-CIPPBaselineTemplate {
                             remediateEnabled = [bool]$Member.remediateEnabled
                             alertEnabled     = [bool]$Member.alertEnabled
                             alertOnRemediate = [bool]$Member.alertOnRemediate
+                            alertTitle       = "$($Member.alertTitle)"
                         })
                 }
                 continue
@@ -123,6 +124,7 @@ function Export-CIPPBaselineTemplate {
                     remediateEnabled = [bool]$Config.remediateEnabled
                     alertEnabled     = [bool]$Config.alertEnabled
                     alertOnRemediate = [bool]$Config.alertOnRemediate
+                    alertTitle       = "$($Config.alertTitle)"
                 })
         }
         [PSCustomObject]@{

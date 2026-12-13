@@ -122,6 +122,7 @@ function Get-CIPPBaseline {
                 remediateEnabled = [bool]$Delta.remediateEnabled
                 alertEnabled     = [bool]$Delta.alertEnabled
                 alertOnRemediate = [bool]$Delta.alertOnRemediate
+                alertTitle       = "$($Delta.alertTitle)"
             }
         }
         # Plain assignment, not an if-EXPRESSION: collecting pipeline output unrolls a

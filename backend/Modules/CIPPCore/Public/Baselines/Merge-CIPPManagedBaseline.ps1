@@ -139,6 +139,7 @@ function Merge-CIPPManagedBaseline {
             remediateEnabled = [bool]$Switches.remediateEnabled
             alertEnabled     = [bool]$Switches.alertEnabled
             alertOnRemediate = [bool]$Switches.alertOnRemediate
+            alertTitle       = "$($Switches.alertTitle)"
         }
     }
 

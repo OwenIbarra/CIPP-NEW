@@ -74,6 +74,7 @@ function Send-CIPPBaselineAlert {
             AlertEmails     = "$($Item.AlertEmails)"
             AlertWebhookUrl = "$($Item.AlertWebhookUrl)"
             AlertChannels   = "$(@($Item.AlertChannels) -join ',')"
+            AlertTitle      = "$($Item.AlertTitle)".Trim()
             RunId           = "$RunId"
         }
     } catch {
